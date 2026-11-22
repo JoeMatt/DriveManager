@@ -1,0 +1,294 @@
+import SwiftUI
+
+private let mono = Font.system(size: 12, design: .monospaced)
+
+// MARK: Rack
+
+struct RackView: View {
+    @EnvironmentObject var store: Store
+    var lens: Lens
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(buildTree(store.inventory.devices)) { port in
+                    Text("▸ " + port.title.uppercased() + (fmtLink(port.linkBps).map { " · \($0)" } ?? ""))
+                        .font(.system(size: 10, design: .monospaced)).kerning(1.2).foregroundStyle(Palette.dim).padding(.top, 10)
+                    ForEach(port.children) { rows($0, depth: 0) }
+                    if let d = port.device { RackUnit(device: d, lens: lens) }
+                }
+            }
+            .padding(.horizontal, 30).padding(.vertical, 12)
+            .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.line, lineWidth: 2))
+            .frame(maxWidth: 1200).padding(20).frame(maxWidth: .infinity)
+        }
+    }
+
+    private func rows(_ n: TreeNode, depth: Int) -> AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 4) {
+            if let d = n.device {
+                RackUnit(device: d, lens: lens)
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(Palette.dim)
+                    Text(n.title).font(.system(size: 13, weight: .bold, design: .monospaced))
+                    Text("\(n.driveCount) drive\(n.driveCount == 1 ? "" : "s") share \(fmtLink(n.linkBps) ?? "this link")").font(mono).foregroundStyle(n.driveCount > 1 ? Palette.warn : Palette.dim)
+                    Spacer()
+                }
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(Palette.panel2, in: RoundedRectangle(cornerRadius: 4))
+                ForEach(n.children) { rows($0, depth: depth + 1) }.padding(.leading, 28)
+            }
+        })
+    }
+}
+
+struct RackUnit: View {
+    @EnvironmentObject var store: Store
+    var device: Device
+    var lens: Lens
+    var body: some View {
+        let note = store.note(device)
+        let b = lens.bucket(device, note)
+        HStack(alignment: .center, spacing: 16) {
+            HStack(spacing: 10) {
+                LED(color: device.health(note))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.name(device)).font(.system(size: 17, weight: .heavy, design: .monospaced)).lineLimit(1)
+                    Text("\(device.vendor) \(device.model)".trimmingCharacters(in: .whitespaces)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.dim).lineLimit(1)
+                }
+            }.frame(width: 230, alignment: .leading)
+            VStack(alignment: .leading, spacing: 6) {
+                if !device.bays.isEmpty { BayStrip(bays: device.bays) }
+                VolumeList(device: device)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                SpeedLabel(note: note, color: b.color)
+                Text(device.linkLabel).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.dim)
+            }.frame(width: 110, alignment: .leading)
+            VStack(alignment: .trailing, spacing: 4) {
+                Badge(bucket: b)
+                Text("\(fmtBytes(device.size)) \(device.media)").font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.dim)
+            }.frame(width: 150, alignment: .trailing)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(LinearGradient(colors: [Palette.panel2, Palette.panel], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 4))
+        .overlay(alignment: .leading) { Rectangle().fill(b.color).frame(width: 4).clipShape(RoundedRectangle(cornerRadius: 2)) }
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(store.selection == device.id ? Color.white : Palette.line))
+        .opacity(device.connected ? 1 : 0.6)
+        .contentShape(Rectangle()).onTapGesture { store.selection = device.id }
+    }
+}
+
+// MARK: Wiring
+
+struct WiringView: View {
+    @EnvironmentObject var store: Store
+    var lens: Lens
+    var body: some View {
+        ScrollView([.horizontal, .vertical]) {
+            HStack(alignment: .center, spacing: 0) {
+                VStack(spacing: 2) {
+                    Text(Host.current().localizedName ?? "This Mac").font(.system(size: 15, weight: .heavy, design: .monospaced))
+                    Text("always on").font(.system(size: 10, design: .monospaced)).foregroundStyle(Palette.dim)
+                }
+                .padding(14).background(Palette.panel, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.purple, lineWidth: 2))
+                Branches(nodes: buildTree(store.inventory.devices), lens: lens, inherited: Palette.line)
+            }.padding(24)
+        }
+    }
+}
+
+private struct Branches: View {
+    @EnvironmentObject var store: Store
+    var nodes: [TreeNode]
+    var lens: Lens
+    var inherited: Color
+    var body: some View {
+        HStack(spacing: 0) {
+            Rectangle().fill(inherited).frame(width: 22, height: 3)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(nodes) { n in
+                    let c = n.device.map { lens.bucket($0, store.note($0)).color } ?? Palette.dim
+                    HStack(spacing: 0) {
+                        Rectangle().fill(c).frame(width: 34, height: 3)
+                        if let d = n.device { WireCard(device: d, lens: lens) } else {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(n.title).font(.system(size: 12, weight: .bold, design: .monospaced))
+                                if n.id.hasPrefix("hub") || n.id.hasPrefix("tbsw") {
+                                    Text("\(n.driveCount) drive\(n.driveCount == 1 ? "" : "s") · \(fmtLink(n.linkBps) ?? "") shared").font(.system(size: 10, design: .monospaced)).foregroundStyle(n.driveCount > 1 ? Palette.warn : Palette.dim)
+                                }
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 8).frame(minWidth: 150, alignment: .leading)
+                            .background(Palette.panel2, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.line))
+                            if !n.children.isEmpty { Branches(nodes: n.children, lens: lens, inherited: Palette.dim) }
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+            .overlay(alignment: .leading) { Rectangle().fill(inherited).frame(width: 3) }
+        }
+    }
+}
+
+private struct WireCard: View {
+    @EnvironmentObject var store: Store
+    var device: Device
+    var lens: Lens
+    var body: some View {
+        let note = store.note(device)
+        let b = lens.bucket(device, note)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                LED(color: device.health(note))
+                Text(store.name(device)).font(.system(size: 15, weight: .heavy, design: .monospaced))
+                Spacer(minLength: 12)
+                Badge(bucket: b)
+            }
+            Text("\(fmtBytes(device.size)) \(device.media) · \(device.linkLabel)" + (note.readMBs.map { String(format: " · %.0f MB/s", $0) } ?? "")).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.dim)
+            VolumeList(device: device, compact: true)
+        }
+        .padding(10).frame(width: 470, alignment: .leading)
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(alignment: .leading) { Rectangle().fill(b.color).frame(width: 5).clipShape(RoundedRectangle(cornerRadius: 2)) }
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(store.selection == device.id ? Color.white : Palette.line))
+        .opacity(device.connected ? 1 : 0.6)
+        .contentShape(Rectangle()).onTapGesture { store.selection = device.id }
+    }
+}
+
+// MARK: Wall
+
+struct WallView: View {
+    @EnvironmentObject var store: Store
+    var lens: Lens
+    var body: some View {
+        let groups = Dictionary(grouping: store.inventory.devices) { lens.bucket($0, store.note($0)) }
+        let keys = groups.keys.sorted { $0.order < $1.order }
+        ScrollView([.horizontal, .vertical]) {
+            HStack(alignment: .top, spacing: 14) {
+                ForEach(keys, id: \.self) { k in
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("● " + k.label).font(.system(size: 12, weight: .bold, design: .monospaced)).kerning(1.2).foregroundStyle(k.color)
+                        ForEach(groups[k] ?? []) { WallCard(device: $0, lens: lens) }
+                    }.frame(width: 300, alignment: .topLeading)
+                }
+            }.padding(20)
+        }
+    }
+}
+
+private struct WallCard: View {
+    @EnvironmentObject var store: Store
+    var device: Device
+    var lens: Lens
+    var body: some View {
+        let note = store.note(device)
+        let b = lens.bucket(device, note)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack { Text(store.name(device)).font(.system(size: 17, weight: .heavy, design: .monospaced)); Spacer(); LED(color: device.health(note)) }
+            Text("\(device.vendor) \(device.model)".trimmingCharacters(in: .whitespaces)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.dim).lineLimit(1)
+            HStack(alignment: .firstTextBaseline) {
+                Text(fmtBytes(device.size)).font(.system(size: 26, weight: .heavy, design: .monospaced))
+                Spacer()
+                SpeedLabel(note: note, color: b.color)
+            }
+            UsageBar(fraction: device.freeFraction.map { 1 - $0 })
+            HStack {
+                Text(device.linkLabel).foregroundStyle(Palette.blue)
+                Spacer()
+                Text(device.freeFraction.map { String(format: "%.0f%% free", $0 * 100) } ?? "").foregroundStyle(Palette.dim)
+            }.font(.system(size: 11, design: .monospaced))
+            if !device.bays.isEmpty { BayStrip(bays: Array(device.bays.prefix(8))).scaleEffect(0.82, anchor: .leading) }
+            ForEach(device.volumes) { v in
+                HStack { Text(v.name).lineLimit(1); Spacer(); Text("\(v.fs) · \(fmtBytes(v.used))").foregroundStyle(Palette.dim) }.font(.system(size: 11, design: .monospaced))
+            }
+            if !note.text.isEmpty { Text(note.text).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.dim).padding(.top, 2) }
+        }
+        .padding(14)
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(store.selection == device.id ? Color.white : Palette.line))
+        .opacity(device.connected ? 1 : 0.6)
+        .contentShape(Rectangle()).onTapGesture { store.selection = device.id }
+    }
+}
+
+// MARK: Detail panel
+
+struct DetailPanel: View {
+    @EnvironmentObject var store: Store
+    var device: Device
+    var body: some View {
+        let note = store.note(device)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                TextField("Nickname", text: Binding(get: { note.nickname }, set: { v in store.setNote(device.id) { $0.nickname = v } }))
+                    .textFieldStyle(.plain).font(.system(size: 22, weight: .heavy, design: .monospaced))
+                Picker("Role", selection: Binding(get: { note.role }, set: { v in store.setNote(device.id) { $0.role = v } })) {
+                    ForEach(Role.allCases) { Text($0.label).tag($0) }
+                }
+                TextField("What it's for", text: Binding(get: { note.text }, set: { v in store.setNote(device.id) { $0.text = v } }), axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                section("HARDWARE") {
+                    row("Model", "\(device.vendor) \(device.model)")
+                    row("Type", device.media)
+                    row("Capacity", fmtBytes(device.size))
+                    row("Used", fmtBytes(device.used))
+                    row("Serial", device.serial ?? "—")
+                    row("Disks", device.disks.joined(separator: ", "))
+                }
+                section("ROUTE") {
+                    row("Connection", device.linkLabel)
+                    ForEach(Array(device.route.enumerated()), id: \.offset) { i, h in
+                        row(i == 0 ? "Port" : "Hub", h.name + (fmtLink(h.linkBps).map { " · \($0)" } ?? ""))
+                    }
+                }
+                section("SPEED (MB/s, measured)") {
+                    HStack {
+                        Text("Read").foregroundStyle(Palette.dim)
+                        TextField("—", value: Binding(get: { note.readMBs }, set: { v in store.setNote(device.id) { $0.readMBs = v } }), format: .number).frame(width: 70)
+                        Text("Write").foregroundStyle(Palette.dim)
+                        TextField("—", value: Binding(get: { note.writeMBs }, set: { v in store.setNote(device.id) { $0.writeMBs = v } }), format: .number).frame(width: 70)
+                    }.font(mono)
+                }
+                if !device.alerts.isEmpty {
+                    section("ALERTS") { ForEach(device.alerts, id: \.self) { Text("▲ " + $0).font(mono).foregroundStyle(Palette.bad) } }
+                }
+                if !device.bays.isEmpty {
+                    section("BAYS") {
+                        ForEach(device.bays) { b in
+                            HStack { LED(color: b.ok ? Palette.ok : Palette.bad).scaleEffect(0.7); Text("\(b.id)  \(fmtBytes(b.bytes))  \(b.model)").lineLimit(1); Spacer(); Text(b.status).foregroundStyle(b.ok ? Palette.dim : Palette.bad) }.font(.system(size: 11, design: .monospaced))
+                        }
+                    }
+                }
+                section("VOLUMES") {
+                    ForEach(device.volumes) { v in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack { Text(v.name).bold(); Spacer(); Text(v.fs).foregroundStyle(v.fs == "exFAT" ? Palette.bad : Palette.dim) }
+                            UsageBar(fraction: v.used.map { v.size > 0 ? Double($0) / Double(v.size) : 0 })
+                            Text("\(fmtBytes(v.used)) of \(fmtBytes(v.size)) · \(v.id) on \(v.disk)" + (v.container.map { " · container \($0)" } ?? "")).foregroundStyle(Palette.dim)
+                            Text(v.mount ?? "not mounted").foregroundStyle(Palette.dim)
+                            if !v.roles.isEmpty { Text("role: " + v.roles.joined(separator: ", ")).foregroundStyle(Palette.warn) }
+                        }.font(.system(size: 11, design: .monospaced)).padding(.vertical, 3)
+                    }
+                }
+                if !device.connected {
+                    Button("Forget this drive", role: .destructive) { store.forget(device.id) }
+                }
+            }.padding(16)
+        }
+        .background(Palette.panel)
+    }
+
+    private func section(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 10, weight: .bold, design: .monospaced)).kerning(1.2).foregroundStyle(Palette.dim)
+            content()
+        }
+    }
+    private func row(_ k: String, _ v: String) -> some View {
+        HStack(alignment: .top) { Text(k).foregroundStyle(Palette.dim).frame(width: 90, alignment: .leading); Text(v).textSelection(.enabled) }.font(mono)
+    }
+}

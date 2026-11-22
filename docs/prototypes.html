@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Drive Manager prototypes</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#0b0e11;--panel:#141a20;--panel2:#1b232b;--line:#2a343f;--txt:#e6edf3;--dim:#8494a3;
+--ok:#3ddc84;--warn:#ffb020;--bad:#ff5a52;--off:#56636f;--tb:#5ab0ff;--u10:#3ddc84;--u5:#ffb020;--slow:#ff5a52;--int:#c792ea}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace}
+header{display:flex;gap:8px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+header b{font-size:15px;letter-spacing:.08em;margin-right:14px}
+button{font:inherit;color:var(--dim);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 14px;cursor:pointer}
+button.on{color:#000;background:var(--txt);border-color:var(--txt);font-weight:700}
+main{padding:20px 18px 60px}.view{display:none}.view.on{display:block}
+.led{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--off);flex:none}
+.led.ok{background:var(--ok);box-shadow:0 0 8px var(--ok)}.led.warn{background:var(--warn);box-shadow:0 0 8px var(--warn)}.led.bad{background:var(--bad);box-shadow:0 0 8px var(--bad)}
+.role{font-size:11px;font-weight:700;letter-spacing:.08em;padding:3px 8px;border-radius:4px;white-space:nowrap;color:#000}
+.r-keep{background:var(--ok)}.r-port{background:var(--tb)}.r-drawer{background:#9aa7b3}.r-retire{background:var(--bad)}.r-reset{background:var(--warn)}.r-core{background:var(--int)}
+.nick{font-size:18px;font-weight:800;letter-spacing:.04em}.sub{color:var(--dim);font-size:12px}
+.bar{height:8px;background:#0006;border-radius:4px;overflow:hidden;border:1px solid var(--line)}.bar i{display:block;height:100%;background:var(--tb)}.bar i.hot{background:var(--bad)}
+.vol{display:grid;grid-template-columns:150px 1fr 120px;gap:8px;align-items:center;font-size:12px;margin:3px 0}.vol span:last-child{text-align:right;color:var(--dim)}
+.spd{font-size:20px;font-weight:800}.spd small{font-size:11px;color:var(--dim);font-weight:400}
+.c-tb{color:var(--tb)}.c-u10{color:var(--u10)}.c-u5{color:var(--u5)}.c-slow{color:var(--slow)}.c-int{color:var(--int)}.c-off{color:var(--off)}
+/* A: rack */
+.rack{max-width:1100px;margin:auto;border:2px solid #333d48;border-radius:8px;background:#07090b;padding:10px 26px;position:relative}
+.rack:before,.rack:after{content:"";position:absolute;top:0;bottom:0;width:16px;background:repeating-linear-gradient(#222b33 0 6px,#0b0e11 6px 18px)}
+.rack:before{left:4px}.rack:after{right:4px}
+.plabel{color:var(--dim);font-size:11px;letter-spacing:.12em;margin:14px 0 4px;text-transform:uppercase}
+.unit{display:grid;grid-template-columns:230px 1fr 150px 150px;gap:16px;align-items:center;background:linear-gradient(#1c242c,#141a20);border:1px solid var(--line);border-radius:4px;padding:10px 14px;margin:4px 0}
+.unit.child{margin-left:34px;border-left:3px solid var(--line)}.unit.off{opacity:.55}
+.unit .id{display:flex;gap:10px;align-items:center}
+.bays{display:flex;gap:4px;margin-bottom:6px}.bay{width:34px;height:44px;border:1px solid var(--line);border-radius:3px;background:#0b0e11;font-size:9px;color:var(--dim);display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:3px 0}
+.bay:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 6px var(--ok)}.bay.dead{border-color:var(--bad)}.bay.dead:before{background:var(--bad);box-shadow:0 0 6px var(--bad)}.bay.miss:before{background:var(--off);box-shadow:none}
+/* B: wiring */
+.tree{display:flex;align-items:center}.kids{display:flex;flex-direction:column;gap:8px;border-left:3px solid var(--lc,var(--line));margin-left:28px;padding:4px 0}
+.kid{display:flex;align-items:center}.wire{width:54px;height:3px;background:var(--lc,var(--line));position:relative;flex:none}
+.wire span{position:absolute;top:-17px;left:2px;font-size:10px;color:var(--lc);white-space:nowrap}
+.node{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--lc,var(--line));border-radius:6px;padding:8px 12px;min-width:250px}
+.node.hub{min-width:150px;background:var(--panel2)}.node.root{min-width:120px;text-align:center;border:2px solid var(--int);font-weight:800;font-size:16px}
+.node .top{display:flex;gap:8px;align-items:center;justify-content:space-between}.node .top>div{display:flex;gap:8px;align-items:center}
+.node .meta{color:var(--dim);font-size:12px;margin-top:3px}.legend{display:flex;gap:18px;margin:0 0 18px;font-size:12px;flex-wrap:wrap}.legend i{display:inline-block;width:26px;height:4px;vertical-align:middle;margin-right:6px}
+/* C: wall */
+.wall{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.col h3{margin:0 0 10px;font-size:13px;letter-spacing:.12em}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px}
+.card .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.card .big{font-size:26px;font-weight:800}
+.card .row{display:flex;justify-content:space-between;font-size:12px;color:var(--dim);margin-top:6px}.card p{margin:8px 0 0;font-size:12px;color:var(--dim)}
+@media(max-width:900px){.wall{grid-template-columns:1fr 1fr}.unit{grid-template-columns:1fr 1fr}}
+</style></head><body>
+<header><b>DRIVE MANAGER</b><button data-v="a" class="on">A · Rack</button><button data-v="b">B · Wiring</button><button data-v="c">C · Wall</button><span class="sub" style="margin-left:auto">prototype · data from 2026-11-20 scan</span></header>
+<main><div id="a" class="view on"></div><div id="b" class="view"></div><div id="c" class="view"></div></main>
+<script>
+// link classes: int | tb | u10 | u5 | slow | off
+const D={
+ studio:{nick:"STUDIO",name:"Apple SSD 8 TB internal",cap:8000,link:"int",linkTxt:"internal",r:4955,w:8606,led:"ok",role:["core","CORE"],what:"macOS, apps, runners, models",vols:[["Macintosh HD","APFS",2400,8000]]},
+ x5:{nick:"SCRATCH",name:"Samsung X5 1 TB",cap:1000,link:"tb",linkTxt:"Thunderbolt 40G",r:2347,w:2374,led:"ok",role:["keep","KEEP PLUGGED IN"],what:"Fast scratch for builds",vols:[["WinExt","APFS",181,1000]]},
+ mbp:{nick:"LAPTOP",name:"MacBook Pro M2",cap:2000,link:"tb",linkTxt:"TB Bridge 40G",led:"ok",role:["keep","NETWORK PEER"],what:"Music laptop, 40 Gb/s network link",vols:[]},
+ hub:{nick:"OWC TB HUB",hub:1,link:"tb",linkTxt:"TB5",led:"ok",note:"3 SSDs share one 10G USB hub"},
+ sandisk:{nick:"MUSIC-GO",name:"SanDisk Extreme 2 TB",cap:2000,link:"u10",linkTxt:"USB 10G",r:851,w:911,led:"ok",role:["port","PORTABLE"],what:"Empty. Carry with the laptop",vols:[["Laptop TM","APFS",0,2000]]},
+ b75:{nick:"SPARE-1",name:"Silicon Power B75 Pro 1 TB",cap:1000,link:"u10",linkTxt:"USB 10G",led:"warn",role:["drawer","DRAWER"],what:"Old Time Machine, owner unknown",vols:[["TimeMachineBlack","APFS",466,1000]]},
+ rtl:{nick:"GAMES",name:"Realtek NVMe stick 2 TB",cap:2000,link:"u10",linkTxt:"USB 10G",r:816,w:913,led:"ok",role:["keep","KEEP PLUGGED IN"],what:"Steam, ROMs, NI libraries",vols:[["Dock ExFat","exFAT",598,1000],["Dock ExFat2","exFAT",928,1000]]},
+ elic:{nick:"eLicenser",dongle:1,link:"off",linkTxt:"USB 2",led:"ok",what:"Steinberg dongle. Never touch"},
+ drobo:{nick:"VAULT-2",name:"Drobo 8D, 8 bays",cap:18400,link:"slow",linkTxt:"Thunderbolt",r:58,led:"bad",role:["reset","RESET PENDING"],what:"All copied. Bays 6+8 dead. Becomes second copy",
+  bays:[["1","8T"],["2","8T"],["3","6T"],["4","5T"],["5","4T"],["6","8T","dead"],["7","4T"],["8","8T","dead"]],
+  vols:[["Drobo","HFS+",3600,18400],["Time Machine M1","APFS",1797,2199],["Time Machine","APFS",1277,2147],["ROMS","HFS+",190,17600],["LittleBlack","HFS+",184,275]]},
+ exp:{nick:"VAULT",name:"Seagate Expansion 20 TB",cap:20000,link:"u5",linkTxt:"USB 5G",r:258,w:218,led:"ok",role:["keep","KEEP PLUGGED IN"],what:"Archive: the one copy of everything",vols:[["Expansion","APFS",3630,20000]]},
+ sab:{nick:"RETIRE",name:"Sabrent 4-bay dock",link:"u5",linkTxt:"USB 5G",r:227,led:"bad",role:["retire","RETIRE"],what:"Drops off USB. StudioData NOT fully copied",
+  bays:[["1","1T"],["2","500"],["3","250","miss"],["4","256","miss"]],vols:[["StudioData","APFS",557,1000],["ROMS 500GB","exFAT",499,500]]},
+ ilok:{nick:"iLok",dongle:1,link:"off",linkTxt:"USB 2",led:"ok",what:"License dongle. Never touch"},
+ dj:{nick:"DJ",name:"Little Black USB stick",cap:256,link:"off",linkTxt:"not plugged in",led:"",role:["drawer","DRAWER"],what:"DJ library. Copy is in Archive",vols:[["Little Black","?",171,256]]},
+ abl:{nick:"ABLETON",name:"Old MacBook SSD in USB case",link:"off",linkTxt:"not plugged in",led:"",role:["drawer","COPY FIRST"],what:"Music projects. No known copy",vols:[]},
+};
+const PORTS=[["Internal","int",["studio"]],["Thunderbolt 1","tb",["x5"]],["Thunderbolt 2","tb",["mbp"]],["Thunderbolt 3 · TB5","tb",[["hub",["sandisk","b75","rtl","elic"]]]],
+ ["Thunderbolt 4","tb",["drobo"]],["USB-A · shared 10G hub","u10",["exp","sab"]],["USB 2","off",["ilok"]],["Drawer","off",["dj","abl"]]];
+const tb=g=>g==null?"?":g>=1000?(g/1000).toFixed(g>=10000?0:1)+" TB":g+" GB";
+const spd=d=>d.r?`<span class="spd c-${d.link}">${d.r>=1000?(d.r/1000).toFixed(1)+"<small> GB/s</small>":d.r+"<small> MB/s</small>"}</span>`:`<span class="spd c-off">—</span>`;
+const role=d=>d.role?`<span class="role r-${d.role[0]}">${d.role[1]}</span>`:"";
+const vols=d=>(d.vols||[]).map(v=>{const p=Math.min(100,v[2]/v[3]*100);return `<div class="vol"><span>${v[0]} <span class="sub">${v[1]}</span></span><div class="bar"><i class="${p>90?'hot':''}" style="width:${Math.max(p,1)}%"></i></div><span>${tb(v[2])} / ${tb(v[3])}</span></div>`}).join("");
+const bays=d=>d.bays?`<div class="bays">${d.bays.map(b=>`<div class="bay ${b[2]||''}">${b[1]}<span>${b[0]}</span></div>`).join("")}</div>`:"";
+const flat=p=>p[2].flatMap(x=>Array.isArray(x)?[[x[0],0],...x[1].map(c=>[c,1])]:[[x,0]]);
+// A
+document.getElementById("a").innerHTML=`<div class="rack">`+PORTS.map(p=>`<div class="plabel">▸ ${p[0]}</div>`+flat(p).map(([id,ch])=>{const d=D[id];
+ return `<div class="unit ${ch?'child':''} ${d.link=='off'&&!d.dongle?'off':''}"><div class="id"><span class="led ${d.led}"></span><div><div class="nick">${d.nick}</div><div class="sub">${d.name||d.note||d.what}</div></div></div>
+ <div>${bays(d)}${vols(d)||`<span class="sub">${d.hub?d.note:d.what}</span>`}</div><div>${d.hub||d.dongle?'':spd(d)}<div class="sub c-${d.link}">${d.linkTxt}</div></div><div style="text-align:right">${role(d)}</div></div>`}).join("")).join("")+`</div>`;
+// B
+const node=id=>{const d=D[id];return d.hub?`<div class="node hub"><div class="top"><div><span class="led ${d.led}"></span><b>${d.nick}</b></div></div><div class="meta">${d.note}</div></div>`:
+ `<div class="node"><div class="top"><div><span class="led ${d.led}"></span><span class="nick">${d.nick}</span></div>${role(d)}</div><div class="meta">${d.name?d.name+" · ":""}${d.what}</div>${d.vols&&d.vols.length?`<div class="meta">${d.vols.length} volume${d.vols.length>1?'s':''} · ${tb(d.vols.reduce((s,v)=>s+v[2],0))} used${d.r?` · <b class="c-${d.link}">${d.r} MB/s read</b>`:''}</div>`:''}</div>`};
+const kid=(x,lc,txt)=>{const id=Array.isArray(x)?x[0]:x,d=D[id];const c=`var(--${d.link=='off'?'off':d.link})`;
+ return `<div class="kid" style="--lc:${c}"><div class="wire"><span>${d.linkTxt}</span></div>${node(id)}${Array.isArray(x)?`<div class="kids" style="--lc:var(--u10)">${x[1].map(k=>kid(k)).join("")}</div>`:''}</div>`};
+document.getElementById("b").innerHTML=`<div class="legend"><span><i style="background:var(--int)"></i>internal</span><span><i style="background:var(--tb)"></i>Thunderbolt</span><span><i style="background:var(--u10)"></i>USB 10G</span><span><i style="background:var(--u5)"></i>USB 5G</span><span><i style="background:var(--slow)"></i>slow / failing</span><span><i style="background:var(--off)"></i>unplugged / dongle</span></div>
+<div class="tree"><div class="node root">MAC<br>STUDIO<div class="sub">M4 · always on</div></div><div class="kids">${PORTS.map(p=>`<div class="kid" style="--lc:var(--${p[1]})"><div class="wire"></div><div class="node hub" style="min-width:170px"><b>${p[0]}</b></div><div class="kids" style="--lc:var(--${p[1]})">${p[2].map(k=>kid(k)).join("")}</div></div>`).join("")}</div></div>`;
+// C
+const cols=[["keep","KEEP PLUGGED IN","ok"],["port","PORTABLE","tb"],["drawer","DRAWER","off"],["bad","NEEDS ATTENTION","bad"]];
+const bucket=d=>!d.role||d.role[0]=="core"?null:["retire","reset"].includes(d.role[0])||d.role[1]=="COPY FIRST"?"bad":d.role[0];
+document.getElementById("c").innerHTML=`<div class="wall">`+cols.map(c=>`<div class="col"><h3 class="c-${c[2]}">● ${c[1]}</h3>`+Object.values(D).filter(d=>bucket(d)==c[0]).map(d=>
+ `<div class="card"><div class="top"><span class="nick">${d.nick}</span><span class="led ${d.led}"></span></div><div class="sub">${d.name}</div>
+ <div class="row"><span class="big" style="color:var(--txt)">${d.cap?tb(d.cap):"?"}</span>${spd(d)}</div><div class="row"><span class="c-${d.link}">${d.linkTxt}</span><span>${d.role[1]}</span></div>${bays(d)?'<div style="margin-top:8px">'+bays(d)+'</div>':''}<div style="margin-top:8px">${vols(d).replaceAll('150px 1fr 120px','90px 1fr 0')}</div><p>${d.what}</p></div>`).join("")+`</div>`).join("")+`</div>`;
+document.querySelectorAll("button").forEach(b=>b.onclick=()=>{document.querySelectorAll("button,.view").forEach(e=>e.classList.remove("on"));b.classList.add("on");document.getElementById(b.dataset.v).classList.add("on")});
+</script></body></html>

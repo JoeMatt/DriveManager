@@ -1,0 +1,100 @@
+import Foundation
+
+/// One step on the cable path from the Mac to a drive (a port or a hub).
+struct Hop: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var linkBps: Double?
+}
+
+struct Volume: Codable, Hashable, Identifiable {
+    var id: String            // BSD name, e.g. disk8s1
+    var name: String
+    var fs: String            // APFS, HFS+, exFAT…
+    var size: Int64
+    var used: Int64?
+    var mount: String?
+    var container: String?    // APFS container disk, when shared
+    var roles: [String] = []
+    var disk: String          // physical whole disk it lives on
+}
+
+struct Bay: Codable, Hashable, Identifiable {
+    var id: String
+    var model: String
+    var bytes: Int64
+    var status: String
+    var ok: Bool
+}
+
+struct Device: Codable, Hashable, Identifiable {
+    var id: String            // stable key: survives replugging
+    var model: String
+    var vendor: String
+    var serial: String?
+    var media: String         // SSD, HDD, ?
+    var bus: String           // Internal, Thunderbolt, USB, SCSI
+    var linkBps: Double?
+    var size: Int64
+    var usedOverride: Int64?
+    var disks: [String]
+    var volumes: [Volume]
+    var route: [Hop]          // root first: port, then hubs
+    var bays: [Bay] = []
+    var alerts: [String] = []
+    var connected: Bool = true
+
+    var used: Int64? {
+        if let usedOverride { return usedOverride }
+        let known = volumes.compactMap(\.used)
+        return known.isEmpty ? nil : known.reduce(0, +)
+    }
+    var freeFraction: Double? {
+        guard let used, size > 0 else { return nil }
+        return max(0, 1 - Double(used) / Double(size))
+    }
+}
+
+enum Role: String, Codable, CaseIterable, Identifiable {
+    case core, keep, portable, drawer, attention, retire, unset
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .core: "CORE"
+        case .keep: "KEEP PLUGGED IN"
+        case .portable: "PORTABLE"
+        case .drawer: "DRAWER"
+        case .attention: "NEEDS ATTENTION"
+        case .retire: "RETIRE"
+        case .unset: "NO ROLE YET"
+        }
+    }
+}
+
+/// What you tell the app about a drive. Everything else is read from the system.
+struct Note: Codable, Hashable {
+    var nickname: String = ""
+    var role: Role = .unset
+    var readMBs: Double?
+    var writeMBs: Double?
+    var text: String = ""
+}
+
+struct NotesFile: Codable {
+    var notes: [String: Note] = [:]
+    var lastSeen: [String: Device] = [:]
+}
+
+func fmtBytes(_ b: Int64?) -> String {
+    guard let b else { return "?" }
+    let d = Double(b)
+    if d >= 1e12 { return String(format: d >= 1e13 ? "%.0f TB" : "%.1f TB", d / 1e12) }
+    if d >= 1e9 { return String(format: "%.0f GB", d / 1e9) }
+    return String(format: "%.0f MB", d / 1e6)
+}
+
+func fmtLink(_ bps: Double?) -> String? {
+    guard let bps else { return nil }
+    if bps >= 1e9 { return String(format: "%g Gb/s", bps / 1e9) }
+    return String(format: "%g Mb/s", bps / 1e6)
+}
