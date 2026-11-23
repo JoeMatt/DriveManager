@@ -17,6 +17,50 @@ struct Volume: Codable, Hashable, Identifiable {
     var container: String?    // APFS container disk, when shared
     var roles: [String] = []
     var disk: String          // physical whole disk it lives on
+    var uuid: String?         // stable across replugging; used to key tags
+    var key: String { uuid ?? name }
+}
+
+struct SmartAttr: Codable, Hashable, Identifiable {
+    var id: Int
+    var name: String
+    var display: String
+    var value: Int? = nil       // normalised, higher is better
+    var worst: Int? = nil
+    var threshold: Int? = nil
+    var raw: Int64? = nil
+}
+
+/// A drive's own self-test state and log (usbsmart 0.5.0 and later).
+struct SelfTestState: Codable, Hashable {
+    struct Entry: Codable, Hashable { var type: String; var result: String; var passed: Bool; var lifetimeHours: Int; var firstFailingLBA: UInt64? }
+    var supported: Bool
+    var running: Bool
+    var percentRemaining: Int?
+    var status: String
+    var lastFailed: Bool
+    var shortMinutes: Int?
+    var longMinutes: Int?
+    var log: [Entry]
+    var ataErrorCount: Int?
+}
+
+/// SMART health for one disk, as read by the usbsmart tool.
+struct SmartDisk: Codable, Hashable, Identifiable {
+    var id: String { disk }
+    var disk: String
+    var model: String
+    var verdict: String       // passed, failed, unknown
+    var concerns: [String]
+    var issues: [String]
+    var attrs: [SmartAttr]
+    var driveId: String? = nil      // usbsmart's stable id for the bare drive (a hash of its serial)
+    var firmware: String? = nil
+    var capacity: Int64? = nil
+    var rotation: String? = nil
+    var selfTest: SelfTestState? = nil
+    func raw(_ id: Int) -> String? { attrs.first { $0.id == id }?.display }
+    func num(_ id: Int) -> Int64 { attrs.first { $0.id == id }?.raw ?? 0 }
 }
 
 struct Bay: Codable, Hashable, Identifiable {
@@ -43,6 +87,8 @@ struct Device: Codable, Hashable, Identifiable {
     var bays: [Bay] = []
     var alerts: [String] = []
     var connected: Bool = true
+    var smart: [SmartDisk]?
+    var advice: String?       // the Drobo tool's reading of its recent history
 
     var used: Int64? {
         if let usedOverride { return usedOverride }
@@ -78,11 +124,18 @@ struct Note: Codable, Hashable {
     var readMBs: Double?
     var writeMBs: Double?
     var text: String = ""
+    var tags: [String]?
+    var speedTestedAt: Date?
 }
 
 struct NotesFile: Codable {
     var notes: [String: Note] = [:]
     var lastSeen: [String: Device] = [:]
+    var volumeTags: [String: [String]]?   // keyed by Volume.key
+}
+
+func parseTags(_ s: String) -> [String] {
+    s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
 }
 
 func fmtBytes(_ b: Int64?) -> String {

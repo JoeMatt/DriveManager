@@ -19,5 +19,7 @@ enum Drobo {
                        ok: !status.lowercased().contains("fail") && !status.lowercased().contains("bad"))
         }
         d.media = "HDD"
+        if let h = Shell.run("/Applications/DroboDriverKit.app/Contents/MacOS/drobo", ["history", "--json"]),
+           let hj = try? JSONSerialization.jsonObject(with: h) as? [String: Any] { d.advice = hj["advice"] as? String }
     }
 }

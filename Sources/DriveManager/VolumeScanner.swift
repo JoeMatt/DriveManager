@@ -64,13 +64,13 @@ enum VolumeScanner {
                         let nm = v["VolumeName"] as? String ?? vid
                         vols.append(Volume(id: vid, name: r == ["Data"] && nm == "Data" ? "Macintosh HD" : nm, fs: "APFS", size: csize,
                                            used: (v["CapacityInUse"] as? NSNumber)?.int64Value, mount: v["MountPoint"] as? String,
-                                           container: cref, roles: r, disk: disk))
+                                           container: cref, roles: r, disk: disk, uuid: v["VolumeUUID"] as? String))
                     }
                 } else if !["EFI", "Apple_APFS_ISC", "Apple_APFS_Recovery", "Apple_Boot", "Apple_partition_map", "Apple_Free", "Microsoft Reserved"].contains(content) {
                     let mount = p["MountPoint"] as? String
                     vols.append(Volume(id: pid, name: p["VolumeName"] as? String ?? "(no name)", fs: fsName(mount: mount, content: content),
                                        size: (p["Size"] as? NSNumber)?.int64Value ?? 0, used: usedBytes(mount: mount), mount: mount,
-                                       container: nil, roles: [], disk: disk))
+                                       container: nil, roles: [], disk: disk, uuid: p["VolumeUUID"] as? String))
                 }
             }
             out[disk] = vols

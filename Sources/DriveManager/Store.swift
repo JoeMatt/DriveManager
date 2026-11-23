@@ -8,25 +8,32 @@ private let seeds: [(match: [String], note: Note)] = [
     (["ssd x5"], Note(nickname: "SCRATCH", role: .keep, readMBs: 2347, writeMBs: 2374, text: "Fast scratch for builds")),
     (["sandisk", "extreme 55"], Note(nickname: "MUSIC-GO", role: .portable, readMBs: 851, writeMBs: 911, text: "Carry with the laptop")),
     (["rtl9210"], Note(nickname: "GAMES", role: .keep, readMBs: 816, writeMBs: 913, text: "Steam, ROMs, NI libraries")),
-    (["timemachineblack", "b75"], Note(nickname: "SPARE-1", role: .drawer, text: "Old Time Machine, owner unknown")),
+    (["timemachineblack", "b75"], Note(nickname: "SP-1TB", role: .portable, text: "Holds an old Time Machine backup that will not mount")),
+    (["vli manufacture"], Note(nickname: "TEST-DOCK", role: .keep, text: "Single-bay USB-C SATA dock for checking loose drives. See the Drives tab")),
     (["drobo"], Note(nickname: "VAULT-2", role: .attention, readMBs: 58, text: "All copied. Reset pending, then second copy")),
     (["expansion"], Note(nickname: "VAULT", role: .keep, readMBs: 258, writeMBs: 218, text: "Archive: the main copy of everything")),
-    (["sabrent"], Note(nickname: "RETIRE", role: .retire, readMBs: 227, writeMBs: 135, text: "Drops off USB. Do not trust")),
-    (["transcend"], Note(nickname: "ABLETON", role: .attention, text: "Music projects. Check a copy exists")),
+    (["sabrent disk"], Note(nickname: "SSD-DOCK", role: .unset, text: "Sabrent 4-bay dock with loose SATA SSDs")),
+    (["transcend"], Note(nickname: "ABLETON", role: .attention, text: "Old MacBook Pro SSD in a Transcend JetDrive USB case. Music projects")),
 ]
 
 struct Inventory {
     var devices: [Device] = []      // connected first, then remembered-but-unplugged
     var scannedAt = Date()
+    var dongles: [Dongle] = []
 }
 
 enum Scanner {
-    static func scan() -> [Device] {
+    static func scan(forceSmart: Bool = false) -> [Device] {
         var devs = HardwareScanner.devices()
         let vols = VolumeScanner.volumesByDisk()
         for i in devs.indices {
             devs[i].volumes = devs[i].disks.flatMap { vols[$0] ?? [] }
             if devs[i].id.lowercased().contains("drobo") || devs[i].model.lowercased().contains("drobo") { Drobo.apply(to: &devs[i]) }
+        }
+        let smart = Smart.read(force: forceSmart)
+        for i in devs.indices {
+            let mine = smart.filter { devs[i].disks.contains($0.disk) }
+            if !mine.isEmpty { devs[i].smart = mine }
         }
         return devs
     }
@@ -39,6 +46,160 @@ final class Store: ObservableObject {
     @Published var selection: String?
     @Published var banner: String?
     @Published var loading = true
+    @Published var search = ""
+    @Published var jobs: [CopyJob] = []
+    @Published var busy: [String: String] = [:]     // device or volume id -> what is running on it
+    @Published var message: String?                 // result of the last action, shown as an alert
+
+    /// Devices matching the search box (name, model, tag, volume name).
+    var visible: [Device] {
+        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return inventory.devices }
+        return inventory.devices.filter { d in
+            ([name(d), d.model, d.vendor, note(d).text] + (note(d).tags ?? []) + d.volumes.flatMap { [$0.name, $0.fs] + volumeTags($0) })
+                .contains { $0.lowercased().contains(q) }
+        }
+    }
+
+    func volumeTags(_ v: Volume) -> [String] { file.volumeTags?[v.key] ?? [] }
+    func setVolumeTags(_ v: Volume, _ tags: [String]) {
+        var all = file.volumeTags ?? [:]
+        all[v.key] = tags.isEmpty ? nil : tags
+        file.volumeTags = all
+        save()
+    }
+
+    /// The device and volume a path lives on.
+    func locate(_ path: String) -> (Device, Volume)? {
+        var best: (Device, Volume)?
+        for d in inventory.devices where d.connected {
+            for v in d.volumes {
+                guard let m = v.mount, path == m || path.hasPrefix(m == "/" ? "/" : m + "/") else { continue }
+                if best == nil || m.count > (best!.1.mount ?? "").count { best = (d, v) }
+            }
+        }
+        return best
+    }
+
+    func mount(_ v: Volume, _ on: Bool) {
+        busy[v.id] = on ? "Mounting" : "Unmounting"
+        Task {
+            let e = await DiskOps.run(on ? .mount : .unmount, bsd: v.id)
+            busy[v.id] = nil
+            if let e { message = "\(v.name): \(e)" }
+            refresh()
+        }
+    }
+
+    func eject(_ d: Device) {
+        busy[d.id] = "Ejecting"
+        Task {
+            let e = await DiskOps.eject(disks: d.disks)
+            busy[d.id] = nil
+            message = e.map { "\(name(d)) was not ejected: \($0)" } ?? "\(name(d)) is unmounted and safe to unplug."
+            refresh()
+        }
+    }
+
+    /// Why a speed test must not run on this drive, or nil.
+    func speedTestBlock(_ d: Device) -> String? {
+        if !d.connected { return "Not plugged in." }
+        if !d.alerts.isEmpty || d.bays.contains(where: { !$0.ok }) || note(d).role == .retire || (d.smart ?? []).contains(where: { $0.verdict == "failed" }) { return "This drive is flagged as failing; not testing it." }
+        if speedTestVolume(d) == nil { return "No mounted, writable volume with 6 GB free." }
+        return nil
+    }
+
+    private func speedTestVolume(_ d: Device) -> String? {
+        for v in d.volumes {
+            guard let m = v.mount else { continue }
+            let dir = m == "/" ? NSTemporaryDirectory() : m
+            let free = (try? URL(fileURLWithPath: dir).resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? 0
+            if access(dir, W_OK) == 0 && free > 6 << 30 { return dir }
+        }
+        return nil
+    }
+
+    func speedTest(_ d: Device) {
+        Task { if let e = await runSpeedTest(d) { message = e } }
+    }
+
+    /// Runs one test and stores the result. Returns an error text, or nil.
+    private func runSpeedTest(_ d: Device) async -> String? {
+        guard speedTestBlock(d) == nil, busy[d.id] == nil, let dir = speedTestVolume(d) else { return nil }
+        let id = d.id, label = name(d)
+        busy[id] = "Speed test starting"
+        defer { busy[id] = nil }
+        do {
+            let r = try await Task.detached(priority: .userInitiated) {
+                try Benchmark.run(directory: dir) { phase, f in
+                    Task { @MainActor in if self.busy[id] != nil { self.busy[id] = "\(phase) \(Int(f * 100))%" } }
+                }
+            }.value
+            setNote(id) { $0.readMBs = r.readMBs.rounded(); $0.writeMBs = r.writeMBs.rounded(); $0.speedTestedAt = Date() }
+            return nil
+        } catch {
+            return "\(label): speed test failed: \(error.localizedDescription)"
+        }
+    }
+
+    @Published var driveLog = DriveLog.load()
+    func setDrive(_ id: String, _ change: (inout DriveRecord) -> Void) {
+        guard var r = driveLog[id] else { return }
+        change(&r); driveLog[id] = r; DriveLog.save(driveLog)
+    }
+    func forgetDrive(_ id: String) { driveLog[id] = nil; DriveLog.save(driveLog) }
+
+    /// The BSD name a logged drive has right now, when it is in a dock.
+    func bsd(ofDrive id: String) -> String? {
+        inventory.devices.filter(\.connected).flatMap { $0.smart ?? [] }.first { $0.driveId == id }?.disk
+    }
+    func selfTest(drive id: String, kind: String) {
+        guard let disk = bsd(ofDrive: id) else { message = "That drive is not in a dock now."; return }
+        busy[id] = "Self-test"
+        Task.detached {
+            let (ok, text) = Smart.selfTest(disk: disk, kind: kind)
+            await MainActor.run {
+                self.busy[id] = nil
+                self.message = ok ? text : "Self-test not started.\n\(text)"
+                self.refresh(forceSmart: true)
+            }
+        }
+    }
+
+    @Published var testingAll = false
+    private var stopTestingAll = false
+
+    /// Drives a "speed test all" would run on, and the ones it skips with the reason.
+    var speedTestPlan: (run: [Device], skip: [(Device, String)]) {
+        var run: [Device] = [], skip: [(Device, String)] = []
+        for d in inventory.devices where d.connected {
+            if let why = speedTestBlock(d) { skip.append((d, why)) } else { run.append(d) }
+        }
+        return (run, skip)
+    }
+
+    /// One drive at a time, so drives sharing a hub or dock do not slow each other down.
+    func speedTestAll() {
+        guard !testingAll else { return }
+        let ids = speedTestPlan.run.map(\.id)
+        testingAll = true; stopTestingAll = false
+        Task {
+            var done = 0, errors: [String] = []
+            for id in ids {
+                if stopTestingAll { break }
+                guard let d = inventory.devices.first(where: { $0.id == id }) else { continue }
+                if let e = await runSpeedTest(d) { errors.append(e) } else { done += 1 }
+            }
+            testingAll = false
+            message = (["Speed tested \(done) of \(ids.count) drives."] + errors).joined(separator: "\n")
+        }
+    }
+
+    func cancelSpeedTestAll() { stopTestingAll = true }
+
+    func startCopy(sources: [URL], dest: URL, options: CopyOptions) {
+        jobs.insert(CopyJob(sources: sources, dest: dest, options: options), at: 0)
+    }
 
     private var session: DASession?
     private var pending: Task<Void, Never>?
@@ -82,9 +243,9 @@ final class Store: ObservableObject {
         pending = Task { try? await Task.sleep(for: .milliseconds(1200)); if !Task.isCancelled { refresh() } }
     }
 
-    func refresh() {
+    func refresh(forceSmart: Bool = false) {
         Task.detached(priority: .userInitiated) {
-            let live = Scanner.scan()
+            let live = Scanner.scan(forceSmart: forceSmart)
             await MainActor.run { self.apply(live) }
         }
     }
@@ -93,13 +254,19 @@ final class Store: ObservableObject {
         let before = Set(inventory.devices.filter(\.connected).map(\.id))
         let now = Set(live.map(\.id))
         for d in live {
+            if file.notes[d.id] == nil, let twin = file.lastSeen.values.first(where: { $0.id != d.id && $0.model == d.model && $0.size == d.size }), let n = file.notes[twin.id] {
+                file.notes[d.id] = n   // same drive seen earlier through a different bridge or driver
+            }
             if file.notes[d.id] == nil {
                 let hay = ([d.model, d.vendor, d.id] + d.volumes.map(\.name)).joined(separator: " ").lowercased()
                 file.notes[d.id] = seeds.first { $0.match.contains { hay.contains($0) } }?.note ?? Note()
             }
             file.lastSeen[d.id] = d
         }
-        let offline = file.lastSeen.values.filter { !now.contains($0.id) }.map { d -> Device in
+        // A drive can show up under a weaker key when a different driver owns it; list it once.
+        func twin(_ a: Device, _ b: Device) -> Bool { a.id != b.id && a.model == b.model && a.size == b.size }
+        let gone = file.lastSeen.values.filter { d in !now.contains(d.id) && !live.contains { twin($0, d) } }
+        let offline = gone.filter { d in !(d.id.hasPrefix("disk:") && gone.contains { twin($0, d) && !$0.id.hasPrefix("disk:") }) }.map { d -> Device in
             var d = d; d.connected = false; return d
         }.sorted { name($0) < name($1) }
         if !loading {
@@ -107,7 +274,8 @@ final class Store: ObservableObject {
             let label = { (ids: Set<String>) in ids.compactMap { id in (live + offline).first { $0.id == id } }.map(self.name).joined(separator: ", ") }
             if !gone.isEmpty { banner = "Unplugged: \(label(gone))" } else if !came.isEmpty { banner = "Plugged in: \(label(came))" }
         }
-        inventory = Inventory(devices: live + offline, scannedAt: Date())
+        inventory = Inventory(devices: live + offline, scannedAt: Date(), dongles: Dongle.scan())
+        if DriveLog.record(live, name: name, into: &driveLog) { DriveLog.save(driveLog) }
         loading = false
         save()
     }

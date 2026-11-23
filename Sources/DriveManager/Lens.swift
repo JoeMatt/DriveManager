@@ -23,11 +23,16 @@ struct Bucket: Hashable {
 
 /// A lens answers one question about every drive. Each view colours and groups by the active lens.
 enum Lens: String, CaseIterable, Identifiable {
-    case role = "Role", speed = "Speed", free = "Free space", filesystem = "Filesystem", connection = "Connection"
+    case role = "Role", tag = "Tag", speed = "Speed", free = "Free space", filesystem = "Filesystem", connection = "Connection"
     var id: String { rawValue }
 
     func bucket(_ d: Device, _ n: Note) -> Bucket {
         switch self {
+        case .tag:
+            guard let t = n.tags?.first else { return Bucket(order: 999, label: "UNTAGGED", color: Palette.off) }
+            let colors = [Palette.blue, Palette.ok, Palette.purple, Palette.warn, Palette.gray, Palette.bad]
+            let h = abs(t.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 9973 })
+            return Bucket(order: h, label: t.uppercased(), color: colors[h % colors.count])
         case .role:
             if !d.connected && n.role == .unset { return Bucket(order: 7, label: "NOT PLUGGED IN", color: Palette.off) }
             switch n.role {
@@ -80,8 +85,8 @@ extension Device {
     }
     func health(_ n: Note) -> Color {
         if !connected { return Palette.off }
-        if !alerts.isEmpty || bays.contains(where: { !$0.ok }) || n.role == .retire { return Palette.bad }
-        if n.role == .attention || volumes.contains(where: { v in v.used.map { v.size > 0 && Double($0) / Double(v.size) > 0.9 } ?? false }) { return Palette.warn }
+        if !alerts.isEmpty || bays.contains(where: { !$0.ok }) || n.role == .retire || (smart ?? []).contains(where: { $0.verdict == "failed" || !$0.issues.isEmpty }) { return Palette.bad }
+        if n.role == .attention || (smart ?? []).contains(where: { !$0.concerns.isEmpty }) || volumes.contains(where: { v in v.used.map { v.size > 0 && Double($0) / Double(v.size) > 0.9 } ?? false }) { return Palette.warn }
         return Palette.ok
     }
 }
