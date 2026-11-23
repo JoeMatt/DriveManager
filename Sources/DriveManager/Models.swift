@@ -17,6 +17,26 @@ struct Volume: Codable, Hashable, Identifiable {
     var container: String?    // APFS container disk, when shared
     var roles: [String] = []
     var disk: String          // physical whole disk it lives on
+    var uuid: String?         // stable across replugging; used to key tags
+    var key: String { uuid ?? name }
+}
+
+struct SmartAttr: Codable, Hashable, Identifiable {
+    var id: Int
+    var name: String
+    var display: String
+}
+
+/// SMART health for one disk, as read by the usbsmart tool.
+struct SmartDisk: Codable, Hashable, Identifiable {
+    var id: String { disk }
+    var disk: String
+    var model: String
+    var verdict: String       // passed, failed, unknown
+    var concerns: [String]
+    var issues: [String]
+    var attrs: [SmartAttr]
+    func raw(_ id: Int) -> String? { attrs.first { $0.id == id }?.display }
 }
 
 struct Bay: Codable, Hashable, Identifiable {
@@ -43,6 +63,8 @@ struct Device: Codable, Hashable, Identifiable {
     var bays: [Bay] = []
     var alerts: [String] = []
     var connected: Bool = true
+    var smart: [SmartDisk]?
+    var advice: String?       // the Drobo tool's reading of its recent history
 
     var used: Int64? {
         if let usedOverride { return usedOverride }
@@ -78,11 +100,18 @@ struct Note: Codable, Hashable {
     var readMBs: Double?
     var writeMBs: Double?
     var text: String = ""
+    var tags: [String]?
+    var speedTestedAt: Date?
 }
 
 struct NotesFile: Codable {
     var notes: [String: Note] = [:]
     var lastSeen: [String: Device] = [:]
+    var volumeTags: [String: [String]]?   // keyed by Volume.key
+}
+
+func parseTags(_ s: String) -> [String] {
+    s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
 }
 
 func fmtBytes(_ b: Int64?) -> String {
