@@ -25,6 +25,24 @@ struct SmartAttr: Codable, Hashable, Identifiable {
     var id: Int
     var name: String
     var display: String
+    var value: Int? = nil       // normalised, higher is better
+    var worst: Int? = nil
+    var threshold: Int? = nil
+    var raw: Int64? = nil
+}
+
+/// A drive's own self-test state and log (usbsmart 0.5.0 and later).
+struct SelfTestState: Codable, Hashable {
+    struct Entry: Codable, Hashable { var type: String; var result: String; var passed: Bool; var lifetimeHours: Int; var firstFailingLBA: UInt64? }
+    var supported: Bool
+    var running: Bool
+    var percentRemaining: Int?
+    var status: String
+    var lastFailed: Bool
+    var shortMinutes: Int?
+    var longMinutes: Int?
+    var log: [Entry]
+    var ataErrorCount: Int?
 }
 
 /// SMART health for one disk, as read by the usbsmart tool.
@@ -36,7 +54,13 @@ struct SmartDisk: Codable, Hashable, Identifiable {
     var concerns: [String]
     var issues: [String]
     var attrs: [SmartAttr]
+    var driveId: String? = nil      // usbsmart's stable id for the bare drive (a hash of its serial)
+    var firmware: String? = nil
+    var capacity: Int64? = nil
+    var rotation: String? = nil
+    var selfTest: SelfTestState? = nil
     func raw(_ id: Int) -> String? { attrs.first { $0.id == id }?.display }
+    func num(_ id: Int) -> Int64 { attrs.first { $0.id == id }?.raw ?? 0 }
 }
 
 struct Bay: Codable, Hashable, Identifiable {

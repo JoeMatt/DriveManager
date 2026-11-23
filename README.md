@@ -32,3 +32,11 @@ Needs Xcode's Swift toolchain. `DriveManager --dump` prints the scanned inventor
 - `Store.swift`: live state, notes, plug/unplug detection.
 - `Lens.swift`, `Views.swift`, `CopyView.swift`, `Components.swift`: the UI.
 - `docs/prototypes.html`: the original static mockups.
+
+## Drives tab (drive log)
+
+Every bare SATA drive that sits in a USB dock is logged from SMART (via the USBSmart app): model, firmware,
+size, powered-on time, remapped / pending / uncorrectable sectors, cable errors, a GOOD / WATCH / FAILING grade,
+and an SMR flag. Add a sticker label, a decision and notes; **Export report…** writes it all as Markdown.
+The log lives in `~/Library/Application Support/DriveManager/drives.json`. `DriveManager --drivelog` prints the
+report for what is docked now. Short and long self-tests start from a drive's sheet and need `usbsmart` 0.5.0 or later.

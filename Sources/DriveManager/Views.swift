@@ -53,6 +53,7 @@ struct RackUnit: View {
         HStack(alignment: .center, spacing: 16) {
             HStack(spacing: 10) {
                 LED(color: device.health(note))
+                DevicePhoto(device: device, size: 52)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.name(device)).font(.system(size: 17, weight: .heavy, design: .monospaced)).lineLimit(1)
                     Text("\(device.vendor) \(device.model)".trimmingCharacters(in: .whitespaces)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.dim).lineLimit(1)
@@ -144,6 +145,7 @@ private struct WireCard: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
                 LED(color: device.health(note))
+                DevicePhoto(device: device, size: 34)
                 Text(store.name(device)).font(.system(size: 15, weight: .heavy, design: .monospaced))
                 Spacer(minLength: 12)
                 Badge(bucket: b)
@@ -190,7 +192,7 @@ private struct WallCard: View {
         let note = store.note(device)
         let b = lens.bucket(device, note)
         VStack(alignment: .leading, spacing: 6) {
-            HStack { Text(store.name(device)).font(.system(size: 17, weight: .heavy, design: .monospaced)); Spacer(); LED(color: device.health(note)) }
+            HStack { DevicePhoto(device: device, size: 44); Text(store.name(device)).font(.system(size: 17, weight: .heavy, design: .monospaced)); Spacer(); LED(color: device.health(note)) }
             Text("\(device.vendor) \(device.model)".trimmingCharacters(in: .whitespaces)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.dim).lineLimit(1)
             HStack(alignment: .firstTextBaseline) {
                 Text(fmtBytes(device.size)).font(.system(size: 26, weight: .heavy, design: .monospaced))
@@ -259,6 +261,7 @@ struct DetailPanel: View {
         let note = store.note(device)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                DevicePhoto(device: device, size: 150).frame(maxWidth: .infinity)
                 TextField("Nickname", text: Binding(get: { note.nickname }, set: { v in store.setNote(device.id) { $0.nickname = v } }))
                     .textFieldStyle(.plain).font(.system(size: 22, weight: .heavy, design: .monospaced))
                 Picker("Role", selection: Binding(get: { note.role }, set: { v in store.setNote(device.id) { $0.role = v } })) {

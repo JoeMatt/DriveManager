@@ -14,6 +14,27 @@ enum Main {
             print(String(data: try! e.encode(Scanner.scan()), encoding: .utf8)!)
             return
         }
+        if CommandLine.arguments.contains("--drivelog") {
+            // DriveManager --drivelog: print the drive report for what is in the docks now (saves nothing)
+            var log: [String: DriveRecord] = [:]
+            _ = DriveLog.record(Scanner.scan(forceSmart: true), name: { $0.model }, into: &log)
+            print(DriveLog.report(log.values.sorted { $0.model < $1.model }))
+            return
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--icons"), CommandLine.arguments.count > i + 1 {
+            // DriveManager --icons <png>: draws the generic icons to one image, to check them without the window
+            MainActor.assumeIsolated {
+                let all: [GenericIcon] = [.hdd, .nvme, .sataSSD, .stick, .ilok, .elicenser]
+                let r = ImageRenderer(content: HStack(spacing: 12) { ForEach(0..<all.count, id: \.self) { GenericIconView(icon: all[$0]).frame(width: 120, height: 120).background(.white) } }.padding(12).background(Color.gray))
+                r.scale = 2
+                if let img = r.nsImage, let t = img.tiffRepresentation, let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+                }
+                print("dongles:", Dongle.scan().map(\.name))
+                for d in Scanner.scan() { print(d.model, "->", GenericIcon.of(d), Artwork.image(model: d.model, nickname: "") == nil ? "(drawn)" : "(photo)") }
+            }
+            return
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--speedtest"), CommandLine.arguments.count > i + 1 {
             // DriveManager --speedtest <folder on the drive>
             do {
@@ -42,7 +63,7 @@ enum Main {
     }
 }
 
-enum Layout: String, CaseIterable, Identifiable { case rack = "Rack", wiring = "Wiring", wall = "Wall", copy = "Copy"; var id: String { rawValue } }
+enum Layout: String, CaseIterable, Identifiable { case rack = "Rack", wiring = "Wiring", wall = "Wall", drives = "Drives", copy = "Copy"; var id: String { rawValue } }
 
 struct DriveManagerApp: App {
     @StateObject private var store = Store()
@@ -58,6 +79,7 @@ struct ContentView: View {
     @EnvironmentObject var store: Store
     @AppStorage("layout") private var layout = Layout.rack
     @AppStorage("lens") private var lens = Lens.role
+    @State private var confirmTestAll = false
 
     var body: some View {
         let selected = store.inventory.devices.first { $0.id == store.selection }
@@ -74,16 +96,26 @@ struct ContentView: View {
                     case .rack: RackView(lens: lens)
                     case .wiring: WiringView(lens: lens)
                     case .wall: WallView(lens: lens)
+                    case .drives: DriveLogView()
                     case .copy: CopyView()
                     }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Palette.bg)
+            if !store.inventory.dongles.isEmpty && layout != .copy && layout != .drives { DongleStrip(dongles: store.inventory.dongles) }
         }
         .inspector(isPresented: Binding(get: { selected != nil }, set: { if !$0 { store.selection = nil } })) {
             if let d = selected { DetailPanel(device: d).inspectorColumnWidth(min: 300, ideal: 360, max: 480) }
         }
         .searchable(text: $store.search, prompt: "Name, tag or volume")
         .alert("Drive Manager", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) { Button("OK") {} } message: { Text(store.message ?? "") }
+        .confirmationDialog("Speed test \(store.speedTestPlan.run.count) drives?", isPresented: $confirmTestAll) {
+            Button("Test \(store.speedTestPlan.run.count) drives") { store.speedTestAll() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            let p = store.speedTestPlan
+            Text("Writes and reads back a 2 GB temporary file on each drive, one at a time, then deletes it.\n\nTesting: " + p.run.map { store.name($0) }.joined(separator: ", ")
+                 + (p.skip.isEmpty ? "" : "\n\nSkipping: " + p.skip.map { "\(store.name($0.0)) (\($0.1))" }.joined(separator: "; ")))
+        }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("View", selection: $layout) { ForEach(Layout.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
@@ -92,7 +124,20 @@ struct ContentView: View {
                 Picker("Colour by", selection: $lens) { ForEach(Lens.allCases) { Text("Colour by: " + $0.rawValue).tag($0) } }
             }
             ToolbarItem {
-                Button { store.refresh(forceSmart: true) } label: { Image(systemName: "arrow.clockwise") }.help("Rescan now. Updated \(store.inventory.scannedAt.formatted(date: .omitted, time: .standard))")
+                Button { store.refresh(forceSmart: true) } label: { Label("Refresh all", systemImage: "arrow.clockwise").labelStyle(.titleAndIcon) }
+                    .disabled(store.loading)
+                    .keyboardShortcut("r")
+                    .help("Rescan every drive, volume, SMART and Drobo status. Updated \(store.inventory.scannedAt.formatted(date: .omitted, time: .standard))")
+            }
+            ToolbarItem {
+                if store.testingAll {
+                    Button { store.cancelSpeedTestAll() } label: { Label("Stop tests", systemImage: "stop.fill").labelStyle(.titleAndIcon) }
+                        .help("Finish the drive being tested, then stop")
+                } else {
+                    Button { confirmTestAll = true } label: { Label("Speed test all", systemImage: "speedometer").labelStyle(.titleAndIcon) }
+                        .disabled(store.speedTestPlan.run.isEmpty)
+                        .help("Test every healthy, plugged-in drive, one at a time")
+                }
             }
         }
     }
