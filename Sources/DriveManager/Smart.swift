@@ -8,11 +8,13 @@ enum Smart {
     private static var cache: [SmartDisk] = []
     private static var readAt = Date.distantPast
 
-    static func read(force: Bool = false) -> [SmartDisk] {
+    private static var cachedDiskOwners: [String: String] = [:]
+
+    static func read(diskOwners: [String: String], force: Bool = false) -> [SmartDisk] {
         lock.lock(); defer { lock.unlock() }
-        if !force, Date().timeIntervalSince(readAt) < 600 { return cache }
+        if !force, diskOwners == cachedDiskOwners, Date().timeIntervalSince(readAt) < 600 { return cache }
         guard let data = Shell.run(tool, ["--json"]),
-              let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return cache }
+              let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
         cache = (j["drives"] as? [[String: Any]] ?? []).compactMap { d in
             guard let bsd = d["disk"] as? String, let r = d["report"] as? [String: Any] else { return nil }
             let attrs = (r["attributes"] as? [[String: Any]] ?? []).map {
@@ -28,6 +30,7 @@ enum Smart {
             disk.rotation = r["rotation"] as? String; disk.selfTest = test
             return disk
         }
+        cachedDiskOwners = diskOwners
         readAt = Date()
         return cache
     }

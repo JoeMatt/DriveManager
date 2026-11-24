@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 @main
@@ -65,18 +66,50 @@ enum Main {
 
 enum Layout: String, CaseIterable, Identifiable { case rack = "Rack", wiring = "Wiring", wall = "Wall", drives = "Drives", copy = "Copy"; var id: String { rawValue } }
 
+let driveManagerWindowID = "drive-manager"
+
+final class DriveManagerAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !UserDefaults.standard.bool(forKey: "showMenuBarMonitor")
+    }
+}
+
 struct DriveManagerApp: App {
+    @NSApplicationDelegateAdaptor(DriveManagerAppDelegate.self) private var appDelegate
+    @AppStorage("showMenuBarMonitor") private var showMenuBarMonitor = true
     @StateObject private var store = Store()
-    init() { NSApplication.shared.setActivationPolicy(.regular) }
+    init() {
+        UserDefaults.standard.register(defaults: ["showMenuBarMonitor": true])
+        NSApplication.shared.setActivationPolicy(.regular)
+    }
     var body: some Scene {
-        WindowGroup("Drive Manager") {
+        Window("Drive Manager", id: driveManagerWindowID) {
             ContentView().environmentObject(store).preferredColorScheme(.dark).frame(minWidth: 1000, minHeight: 640)
         }
+
+        Settings {
+            Form {
+                Toggle("Keep Drive Manager in the menu bar", isOn: $showMenuBarMonitor)
+                Text("Close the main window and continue monitoring drives from the menu bar.")
+                    .foregroundStyle(.secondary)
+            }
+            .padding(24)
+            .frame(width: 420)
+        }
+
+        MenuBarExtra(isInserted: $showMenuBarMonitor) {
+            DriveMenu().environmentObject(store)
+        } label: {
+            DriveMenuLabel(store: store)
+        }
+        .menuBarExtraStyle(.window)
     }
 }
 
 struct ContentView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dismissWindow) private var dismissWindow
+    @AppStorage("showMenuBarMonitor") private var showMenuBarMonitor = true
     @AppStorage("layout") private var layout = Layout.rack
     @AppStorage("lens") private var lens = Lens.role
     @State private var confirmTestAll = false
@@ -117,6 +150,13 @@ struct ContentView: View {
                  + (p.skip.isEmpty ? "" : "\n\nSkipping: " + p.skip.map { "\(store.name($0.0)) (\($0.1))" }.joined(separator: "; ")))
         }
         .toolbar {
+            if showMenuBarMonitor {
+                ToolbarItem {
+                    Button { dismissWindow(id: driveManagerWindowID) } label: {
+                        Label("Close to Menu Bar", systemImage: "xmark")
+                    }
+                }
+            }
             ToolbarItem(placement: .principal) {
                 Picker("View", selection: $layout) { ForEach(Layout.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
             }

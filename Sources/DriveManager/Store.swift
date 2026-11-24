@@ -30,7 +30,10 @@ enum Scanner {
             devs[i].volumes = devs[i].disks.flatMap { vols[$0] ?? [] }
             if devs[i].id.lowercased().contains("drobo") || devs[i].model.lowercased().contains("drobo") { Drobo.apply(to: &devs[i]) }
         }
-        let smart = Smart.read(force: forceSmart)
+        let diskOwners = Dictionary(uniqueKeysWithValues: devs.flatMap { device in
+            device.disks.map { ($0, device.id) }
+        })
+        let smart = Smart.read(diskOwners: diskOwners, force: forceSmart)
         for i in devs.indices {
             let mine = smart.filter { devs[i].disks.contains($0.disk) }
             if !mine.isEmpty { devs[i].smart = mine }
