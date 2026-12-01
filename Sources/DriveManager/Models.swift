@@ -132,6 +132,14 @@ struct NotesFile: Codable {
     var notes: [String: Note] = [:]
     var lastSeen: [String: Device] = [:]
     var volumeTags: [String: [String]]?   // keyed by Volume.key
+
+    mutating func removeLegacyDiskImages() {
+        // Older scans saved disk images without an interconnect under their fallback disk key.
+        lastSeen = lastSeen.filter { _, device in
+            !(device.bus == "?" && device.id.hasPrefix("disk:")
+              && device.model.caseInsensitiveCompare("Apple Disk Image") == .orderedSame)
+        }
+    }
 }
 
 func parseTags(_ s: String) -> [String] {

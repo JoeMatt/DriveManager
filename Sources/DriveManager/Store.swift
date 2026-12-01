@@ -213,7 +213,10 @@ final class Store: ObservableObject {
     }()
 
     init() {
-        if let d = try? Data(contentsOf: url), let f = try? JSONDecoder().decode(NotesFile.self, from: d) { file = f }
+        if let d = try? Data(contentsOf: url), var saved = try? JSONDecoder().decode(NotesFile.self, from: d) {
+            saved.removeLegacyDiskImages()
+            file = saved
+        }
         watch()
         refresh()
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in Task { @MainActor in self?.refresh() } }

@@ -16,6 +16,11 @@ struct RawDisk {
 }
 
 enum HardwareScanner {
+    private static let diskImageAncestors: Set<String> = [
+        "AppleDiskImageDevice", "AppleDiskImagesController", "IOHDIXController",
+        "IODiskImageBlockStorageDeviceInKernel"
+    ]
+
     private static func cls(_ e: io_registry_entry_t) -> String {
         var b = [CChar](repeating: 0, count: 128); IOObjectGetClass(e, &b); return String(cString: b)
     }
@@ -62,14 +67,17 @@ enum HardwareScanner {
     }
 
     /// Turns the raw chains into devices (grouped by physical box) with a cable path each.
-    static func devices() -> [Device] {
+    static func devices(from disks: [RawDisk] = rawDisks()) -> [Device] {
         var byKey: [String: Device] = [:]
         var order: [String] = []
-        for d in rawDisks() {
+        for d in disks {
             let proto = d.ancestors.lazy.compactMap { $0.props["Protocol Characteristics"] as? [String: Any] }.first ?? [:]
             let chars = d.ancestors.lazy.compactMap { $0.props["Device Characteristics"] as? [String: Any] }.first ?? [:]
             let inter = proto["Physical Interconnect"] as? String ?? "?"
-            if inter == "Virtual Interface" { continue }   // disk images
+            // Disk image stacks can omit Physical Interconnect.
+            if inter == "Virtual Interface" || d.ancestors.contains(where: { diskImageAncestors.contains($0.cls) }) {
+                continue
+            }
             let location = proto["Physical Interconnect Location"] as? String ?? ""
 
             let usb = d.ancestors.filter { $0.cls == "IOUSBHostDevice" }
