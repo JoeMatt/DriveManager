@@ -27,6 +27,8 @@ struct ZoomScroll<Content: View>: View {
     private let axes: Axis.Set
     private let content: Content
 
+    /// A vertical-only view fits its content to the width at 100% and below. Zoomed in, the content
+    /// keeps that width and is magnified, and the view scrolls sideways to reach all of it.
     init(_ name: String, _ axes: Axis.Set = .vertical, @ViewBuilder content: () -> Content) {
         _zoom = AppStorage(wrappedValue: 1, "zoom." + name)
         self.axes = axes
@@ -35,8 +37,13 @@ struct ZoomScroll<Content: View>: View {
 
     var body: some View {
         let scale = clampZoom(zoom * pinch)
-        ScrollView(axes) {
-            ScaledLayout(scale: scale) { content.scaleEffect(scale, anchor: .topLeading) }
+        GeometryReader { viewport in
+            let magnified = scale > 1 && !axes.contains(.horizontal)
+            ScrollView(magnified ? [.horizontal, .vertical] : axes) {
+                ScaledLayout(scale: scale) {
+                    content.frame(width: magnified ? viewport.size.width : nil).scaleEffect(scale, anchor: .topLeading)
+                }
+            }
         }
         .gesture(MagnifyGesture()
             .updating($pinch) { value, state, _ in state = Double(value.magnification) }
