@@ -19,6 +19,27 @@ Sources are only ever opened read-only and nothing is deleted. Each file is read
     DriveManager --copy [--no-verify] [--overwrite] <source>... <destination folder>
     DriveManager --speedtest <folder on the drive>
 
+## Drives on another Mac
+
+Drive Manager can show the drives plugged into another Mac on your network next to this Mac's, such
+as a headless Mac in a closet. Drive Manager must be open on both Macs. This is new and has not yet
+been run between two Macs.
+
+1. On the Mac with the drives, open Settings → Other Macs, turn on **Allow paired Macs to manage
+   Drive Manager on this Mac** and click **Pair a Mac…**.
+2. On the Mac you are sitting at, open Settings → Other Macs and click **Pair…** next to the first
+   Mac. It shows an 8-digit code; type it here.
+3. Back on the first Mac, finish pairing, but only if the second Mac says the code matched.
+
+The other Mac's drives then appear in Rack, Wiring and Wall under its name, and a **Mac** menu in the
+toolbar shows all Macs, this Mac or one Mac. On another Mac's drives you can mount, unmount, eject,
+run a speed test, start a self-test, and edit nicknames, roles, tags, notes and the drive log. Those
+are saved on the Mac the drive is plugged into, which also makes every check itself. The Copy tab and
+"Speed test all" work on this Mac's drives only. The menu bar panel shows this Mac's drives.
+
+Remote management is off until you turn it on, and only paired Macs can connect. Pairing is shared
+with the other apps that use [DriveLink](https://github.com/JoeMatt/drivelink).
+
 ## Build and run
 
     ./build.sh --open
@@ -30,6 +51,7 @@ Needs Xcode's Swift toolchain. `DriveManager --dump` prints the scanned inventor
 - `Sources/DriveManager/HardwareScanner.swift`, `VolumeScanner.swift`, `Drobo.swift`: data sources.
 - `Smart.swift`, `DiskOps.swift`, `Benchmark.swift`, `CopyEngine.swift`: SMART, mount/eject, speed test, copy.
 - `Store.swift`: live state, notes, plug/unplug detection.
+- `Remote.swift`: drives on paired Macs, and serving this Mac's to them.
 - `Lens.swift`, `Views.swift`, `CopyView.swift`, `Components.swift`: the UI.
 - `docs/prototypes.html`: the original static mockups.
 

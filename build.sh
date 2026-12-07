@@ -18,6 +18,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSBonjourServices</key><array><string>_drivelink._tcp</string></array>
+<key>NSLocalNetworkUsageDescription</key><string>Drive Manager finds other Macs you have paired so it can show and manage their drives.</string>
 </dict></plist>
 P
 codesign --force --sign - "$APP" >/dev/null 2>&1 || true

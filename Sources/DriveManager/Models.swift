@@ -18,7 +18,10 @@ struct Volume: Codable, Hashable, Identifiable {
     var roles: [String] = []
     var disk: String          // physical whole disk it lives on
     var uuid: String?         // stable across replugging; used to key tags
+    var machine: String? = nil   // the Mac it is plugged into, when that is not this one
     var key: String { uuid ?? name }
+    /// Key for `Store.busy`: BSD names repeat from one Mac to the next.
+    var busyKey: String { machine.map { id + "@" + $0 } ?? id }
 }
 
 struct SmartAttr: Codable, Hashable, Identifiable {
@@ -89,6 +92,10 @@ struct Device: Codable, Hashable, Identifiable {
     var connected: Bool = true
     var smart: [SmartDisk]?
     var advice: String?       // the Drobo tool's reading of its recent history
+    // Set only on a drive plugged into another Mac (see Remote.swift). `origin` is its id there.
+    var machine: String? = nil
+    var machineName: String? = nil
+    var origin: String? = nil
 
     var used: Int64? {
         if let usedOverride { return usedOverride }

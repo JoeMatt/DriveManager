@@ -117,8 +117,8 @@ enum DriveLog {
 struct DriveLogView: View {
     @EnvironmentObject var store: Store
     @State private var picked: String?
-    private var records: [DriveRecord] { store.driveLog.values.sorted { ($0.lastSeen, $0.model) > ($1.lastSeen, $1.model) } }
-    private var present: Set<String> { Set(store.inventory.devices.filter(\.connected).flatMap { ($0.smart ?? []).compactMap(\.driveId) }) }
+    private var records: [DriveRecord] { store.allDriveLog.sorted { ($0.lastSeen, $0.model) > ($1.lastSeen, $1.model) } }
+    private var present: Set<String> { Set(store.allDevices.filter(\.connected).flatMap { ($0.smart ?? []).compactMap(\.driveId) }) }
 
     var body: some View {
         let now = present

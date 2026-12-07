@@ -281,6 +281,7 @@ struct DetailPanel: View {
                     } message: { Text("A temporary 2 GB file is written to the drive, read back and deleted. Nothing else on the drive is touched.") }
                 }
                 section("HARDWARE") {
+                    if let mac = device.machineName { row("Mac", mac) }
                     row("Model", "\(device.vendor) \(device.model)")
                     row("Type", device.media)
                     row("Capacity", fmtBytes(device.size))
@@ -338,7 +339,7 @@ struct DetailPanel: View {
                             HStack {
                                 TagField(prompt: "Tags for this volume", tags: store.volumeTags(v)) { store.setVolumeTags(v, $0) }
                                 if device.connected && v.mount != "/" && v.mount != "/System/Volumes/Data" {
-                                    Button(store.busy[v.id] ?? (v.mount == nil ? "Mount" : "Unmount")) { store.mount(v, v.mount == nil) }.controlSize(.small).disabled(store.busy[v.id] != nil)
+                                    Button(store.busy[v.busyKey] ?? (v.mount == nil ? "Mount" : "Unmount")) { store.mount(v, v.mount == nil) }.controlSize(.small).disabled(store.busy[v.busyKey] != nil)
                                 }
                             }
                         }.font(.system(size: 11, design: .monospaced)).padding(.vertical, 3)

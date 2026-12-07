@@ -1,4 +1,5 @@
 import AppKit
+import DriveLink
 import SwiftUI
 
 @main
@@ -77,8 +78,12 @@ final class DriveManagerAppDelegate: NSObject, NSApplicationDelegate {
 struct DriveManagerApp: App {
     @NSApplicationDelegateAdaptor(DriveManagerAppDelegate.self) private var appDelegate
     @AppStorage("showMenuBarMonitor") private var showMenuBarMonitor = true
-    @StateObject private var store = Store()
+    @StateObject private var store: Store
+    @StateObject private var remote: RemoteCoordinator
     init() {
+        let store = Store()
+        _store = StateObject(wrappedValue: store)
+        _remote = StateObject(wrappedValue: RemoteCoordinator(store: store))
         UserDefaults.standard.register(defaults: ["showMenuBarMonitor": true])
         NSApplication.shared.setActivationPolicy(.regular)
     }
@@ -88,13 +93,18 @@ struct DriveManagerApp: App {
         }
 
         Settings {
-            Form {
-                Toggle("Keep Drive Manager in the menu bar", isOn: $showMenuBarMonitor)
-                Text("Close the main window and continue monitoring drives from the menu bar.")
-                    .foregroundStyle(.secondary)
+            TabView {
+                Form {
+                    Toggle("Keep Drive Manager in the menu bar", isOn: $showMenuBarMonitor)
+                    Text("Close the main window and continue monitoring drives from the menu bar.")
+                        .foregroundStyle(.secondary)
+                }
+                .padding(24)
+                .tabItem { Label("General", systemImage: "gearshape") }
+                RemoteSettingsView(appName: "Drive Manager", hosting: remote.hosting, machines: remote.machines)
+                    .tabItem { Label("Other Macs", systemImage: "network") }
             }
-            .padding(24)
-            .frame(width: 420)
+            .frame(width: 520, height: 460)
         }
 
         MenuBarExtra(isInserted: $showMenuBarMonitor) {
@@ -115,13 +125,17 @@ struct ContentView: View {
     @State private var confirmTestAll = false
 
     var body: some View {
-        let selected = store.inventory.devices.first { $0.id == store.selection }
+        let selected = store.allDevices.first { $0.id == store.selection }
         VStack(spacing: 0) {
             if let b = store.banner {
                 Text(b).font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(.black)
                     .frame(maxWidth: .infinity).padding(8).background(Palette.warn)
                     .onTapGesture { store.banner = nil }
                     .task(id: b) { try? await Task.sleep(for: .seconds(12)); store.banner = nil }
+            }
+            ForEach(store.remote.filter { $0.status != nil && ["all", $0.id].contains(store.machineFilter) }) { group in
+                Text("\(group.name): \(group.status ?? "")").font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.dim)
+                    .frame(maxWidth: .infinity).padding(6).background(Palette.panel2)
             }
             Group {
                 if store.loading { ProgressView("Reading drives…").frame(maxWidth: .infinity, maxHeight: .infinity) } else {
@@ -160,11 +174,21 @@ struct ContentView: View {
             ToolbarItem(placement: .principal) {
                 Picker("View", selection: $layout) { ForEach(Layout.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
             }
+            if !store.remote.isEmpty {
+                ToolbarItem {
+                    Picker("Mac", selection: $store.machineFilter) {
+                        Text("All Macs").tag("all")
+                        Text("This Mac").tag("local")
+                        ForEach(store.remote) { Text($0.name).tag($0.id) }
+                    }
+                    .help("Show drives on every paired Mac, this Mac, or one Mac")
+                }
+            }
             ToolbarItem {
                 Picker("Colour by", selection: $lens) { ForEach(Lens.allCases) { Text("Colour by: " + $0.rawValue).tag($0) } }
             }
             ToolbarItem {
-                Button { store.refresh(forceSmart: true) } label: { Label("Refresh all", systemImage: "arrow.clockwise").labelStyle(.titleAndIcon) }
+                Button { store.refreshAll() } label: { Label("Refresh all", systemImage: "arrow.clockwise").labelStyle(.titleAndIcon) }
                     .disabled(store.loading)
                     .keyboardShortcut("r")
                     .help("Rescan every drive, volume, SMART and Drobo status. Updated \(store.inventory.scannedAt.formatted(date: .omitted, time: .standard))")

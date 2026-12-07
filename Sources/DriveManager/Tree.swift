@@ -31,7 +31,8 @@ func buildTree(_ devices: [Device]) -> [TreeNode] {
         let leaf = TreeNode(id: d.id, title: d.model, linkBps: d.linkBps, device: d)
         if let parent { parent.children.append(leaf) } else { ports.append(leaf) }
     }
-    func rank(_ id: String) -> String { id == "port:internal" ? "0" : id.hasPrefix("port:tb") ? "1" + id : "2" + id }
+    // This Mac's ports first, then one entry per paired Mac.
+    func rank(_ id: String) -> String { id == "port:internal" ? "0" : id.hasPrefix("port:tb") ? "1" + id : id.hasPrefix("mac:") ? "3" + id : "2" + id }
     ports.sort { rank($0.id) < rank($1.id) }
     if !drawer.children.isEmpty { ports.append(drawer) }
     return ports
