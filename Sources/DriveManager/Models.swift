@@ -140,6 +140,8 @@ struct NotesFile: Codable {
     var notes: [String: Note] = [:]
     var lastSeen: [String: Device] = [:]
     var volumeTags: [String: [String]]?   // keyed by Volume.key
+    var noAutoMount: [String]?            // Volume.key of volumes that must not mount by themselves
+    var shares: [NetworkShare]?
 
     mutating func removeLegacyDiskImages() {
         // Older scans saved disk images without an interconnect under their fallback disk key.

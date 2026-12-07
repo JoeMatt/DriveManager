@@ -54,6 +54,13 @@ final class Store: ObservableObject {
     }
     /// Every selected drive (Command-click and Shift-click add to it). Always holds `selection`.
     @Published var picked: Set<String> = []
+    /// Network shares (Automount.swift): where each is mounted, the last error, and when to retry.
+    @Published var shareMounts: [String: String] = [:]
+    @Published var shareStatus: [String: String] = [:]
+    var shareRetry: [String: (at: Date, wait: TimeInterval)] = [:]
+    var sharesHeld: Set<String> = []
+    /// BSD names being mounted with the Mount button, which a "no automatic mount" must not stop.
+    var mountsAllowed: Set<String> = []
     @Published var showIgnored = UserDefaults.standard.bool(forKey: "showIgnored") {
         didSet { UserDefaults.standard.set(showIgnored, forKey: "showIgnored") }
     }
@@ -159,8 +166,10 @@ final class Store: ObservableObject {
     func mount(_ v: Volume, _ on: Bool) {
         if v.machine != nil { remoteMount(v, on); return }
         busy[v.id] = on ? "Mounting" : "Unmounting"
+        if on { mountsAllowed.insert(v.id) }
         Task {
             let e = await DiskOps.run(on ? .mount : .unmount, bsd: v.id)
+            mountsAllowed.remove(v.id)
             busy[v.id] = nil
             if let e { message = "\(v.name): \(e)" }
             refresh()
@@ -325,6 +334,8 @@ final class Store: ObservableObject {
         save()
     }
 
+    func saveFile() { save() }
+
     private func save() {
         let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let d = try? e.encode(file) { try? d.write(to: url, options: .atomic) }
@@ -338,7 +349,12 @@ final class Store: ObservableObject {
     func refresh(forceSmart: Bool = false) {
         Task.detached(priority: .userInitiated) {
             let live = Scanner.scan(forceSmart: forceSmart)
-            await MainActor.run { self.apply(live) }
+            let mounts = NetworkShares.mounted()
+            await MainActor.run {
+                self.shareMounts = mounts
+                self.apply(live)
+                self.mountSharesIfNeeded()
+            }
         }
     }
 
@@ -369,6 +385,7 @@ final class Store: ObservableObject {
         }
         inventory = Inventory(devices: live + offline, scannedAt: Date(), dongles: Dongle.scan())
         if DriveLog.record(live, name: name, into: &driveLog) { DriveLog.save(driveLog) }
+        if loading { unmountAtStartUp(live) }
         loading = false
         save()
     }
@@ -384,6 +401,7 @@ final class Store: ObservableObject {
         }
         DARegisterDiskAppearedCallback(s, nil, cb, ctx)
         DARegisterDiskDisappearedCallback(s, nil, cb, ctx)
+        DARegisterDiskMountApprovalCallback(s, nil, mountApprovalCallback, ctx)
         DASessionSetDispatchQueue(s, .main)
     }
 }

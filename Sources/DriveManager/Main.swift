@@ -109,6 +109,8 @@ struct DriveManagerApp: App {
                 }
                 .padding(24)
                 .tabItem { Label("General", systemImage: "gearshape") }
+                MountSettingsView().environmentObject(store)
+                    .tabItem { Label("Mounting", systemImage: "externaldrive.connected.to.line.below") }
                 RemoteSettingsView(appName: "Drive Manager", hosting: remote.hosting, machines: remote.machines)
                     .tabItem { Label("Other Macs", systemImage: "network") }
             }

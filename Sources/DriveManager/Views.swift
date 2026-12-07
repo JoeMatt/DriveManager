@@ -302,6 +302,11 @@ struct DetailPanel: View {
                             HStack(alignment: .top) {
                                 TagEditor(prompt: "Tag this volume", tags: store.volumeTags(v)) { store.setVolumeTags(v, $0) }
                                 if device.connected && v.mount != "/" && v.mount != "/System/Volumes/Data" {
+                                    if v.machine == nil {
+                                        Toggle("Automount", isOn: Binding(get: { store.autoMounts(v) }, set: { store.setAutoMount(v, $0) }))
+                                            .toggleStyle(.checkbox).controlSize(.small)
+                                            .help("Off: this volume stays unmounted when the drive is plugged in and after the Mac starts, until you press Mount here. Drive Manager must be running.")
+                                    }
                                     Button(store.busy[v.busyKey] ?? (v.mount == nil ? "Mount" : "Unmount")) { store.mount(v, v.mount == nil) }.controlSize(.small).disabled(store.busy[v.busyKey] != nil)
                                 }
                             }
