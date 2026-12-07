@@ -5,7 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/JoeMatt/drivelink",
       "state" : {
-        "revision" : "f456fffba08a1a6cfbb4758b65586c77fa3b2ecd"
+        "revision" : "c602bce1f9eb219c04cb622b54b95867b9c90b88",
+        "version" : "0.1.0"
       }
     },
     {
