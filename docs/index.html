@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drive Manager | Every drive, port and volume on your Mac</title>
+<link rel="canonical" href="https://joemattiello.dev/DriveManager/">
+<meta name="description" content="A macOS dashboard for external drives: which drive is on which port and hub, its volumes, speed and free space. Verified copies. Signed and notarized.">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Joseph Mattiello">
+<meta property="og:url" content="https://joemattiello.dev/DriveManager/">
+<meta property="og:title" content="Drive Manager | Every drive, port and volume on your Mac">
+<meta property="og:description" content="A macOS dashboard for external drives: which drive is on which port and hub, its volumes, speed and free space. Verified copies. Signed and notarized.">
+<meta property="og:image" content="https://joemattiello.dev/DriveManager/images/social-card.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Drive Manager preview card with the Rack view of drives, ports and volumes.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Drive Manager | Every drive, port and volume on your Mac">
+<meta name="twitter:description" content="A macOS dashboard for external drives: which drive is on which port and hub, its volumes, speed and free space. Verified copies. Signed and notarized.">
+<meta name="twitter:image" content="https://joemattiello.dev/DriveManager/images/social-card.jpg">
+<meta name="twitter:image:alt" content="Drive Manager preview card with the Rack view of drives, ports and volumes.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "url": "https://joemattiello.dev/DriveManager/",
+  "name": "Drive Manager | Every drive, port and volume on your Mac",
+  "description": "A macOS dashboard for external drives: which drive is on which port and hub, its volumes, speed and free space. Verified copies. Signed and notarized.",
+  "primaryImageOfPage": {
+    "@type": "ImageObject",
+    "contentUrl": "https://joemattiello.dev/DriveManager/images/rack.png",
+    "caption": "The Rack view from Drive Manager's design mockups: one row per drive, grouped by port, with volumes, read speed and role.",
+    "width": 1600,
+    "height": 1523
+  },
+  "mainEntity": {
+    "@type": "SoftwareApplication",
+    "name": "Drive Manager",
+    "url": "https://joemattiello.dev/DriveManager/",
+    "operatingSystem": "macOS",
+    "applicationCategory": "UtilitiesApplication",
+    "image": "https://joemattiello.dev/DriveManager/images/rack.png",
+    "downloadUrl": "https://github.com/JoeMatt/DriveManager/releases/latest",
+    "isAccessibleForFree": true
+  }
+}
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23050506'/%3E%3Cpath d='M7 10h18M7 16h18M7 22h18' fill='none' stroke='%2345e6a1' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #050506;
+    --text: rgba(255,255,255,.94);
+    --muted: rgba(255,255,255,.58);
+    --faint: rgba(255,255,255,.36);
+    --hair: rgba(255,255,255,.08);
+    --emerald: #45e6a1;
+    --amber: #ffb84d;
+    --coral: #ff6b66;
+    --ice: #85bdff;
+    --spring: cubic-bezier(.32,.72,0,1);
+    --sans: "Geist", "SF Pro Display", ui-sans-serif, system-ui, sans-serif;
+    --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--ink); color: var(--text); font-family: var(--sans);
+    font-size: 16px; line-height: 1.6; -webkit-font-smoothing: antialiased; overflow-x: hidden;
+  }
+  a { color: inherit; text-decoration: none; }
+  img { display: block; max-width: 100%; height: auto; }
+
+  /* Fixed atmosphere: two colour fields and film grain, never repainted on scroll. */
+  .atmosphere { position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(60rem 40rem at 8% -10%, rgba(69,230,161,.15), transparent 60%),
+      radial-gradient(55rem 45rem at 100% 110%, rgba(133,189,255,.13), transparent 60%); }
+  .atmosphere::after { content: ""; position: absolute; inset: 0; opacity: .045;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  main, footer { position: relative; z-index: 1; }
+  .wrap { width: min(1180px, 100% - 3rem); margin-inline: auto; }
+  section { padding-block: clamp(6rem, 12vw, 10rem); }
+
+  /* Type */
+  .eyebrow { display: inline-flex; align-items: center; gap: .5rem; padding: .3rem .8rem; border-radius: 999px;
+    font-size: 10px; font-weight: 500; letter-spacing: .2em; text-transform: uppercase; color: var(--muted);
+    background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px var(--hair); }
+  .eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 10px var(--emerald); }
+  h1, h2, h3 { font-weight: 500; letter-spacing: -.035em; line-height: 1.02; text-wrap: balance; }
+  h1 { font-size: clamp(2.9rem, 7.2vw, 5.6rem); margin-top: 1.6rem; }
+  h2 { font-size: clamp(2.2rem, 4.6vw, 3.6rem); margin-top: 1.3rem; }
+  h3 { font-size: 1.3rem; letter-spacing: -.02em; line-height: 1.2; }
+  .lede { font-size: clamp(1.05rem, 1.5vw, 1.25rem); color: var(--muted); max-width: 34rem; margin-top: 1.6rem; font-weight: 300; }
+  .dim { color: var(--faint); }
+  code, .mono { font-family: var(--mono); font-size: .85em; }
+
+  /* Buttons: pill, with the icon in its own well flush to the trailing edge. */
+  .btn { display: inline-flex; align-items: center; gap: .9rem; padding: .45rem .45rem .45rem 1.4rem; border-radius: 999px;
+    font-size: .95rem; font-weight: 500; transition: transform .6s var(--spring), background-color .6s var(--spring); }
+  .btn span.well { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 50%;
+    transition: transform .6s var(--spring); }
+  .btn svg { width: 14px; height: 14px; }
+  .btn:hover .well { transform: translate(3px,-1px) scale(1.06); }
+  .btn:active { transform: scale(.98); }
+  .btn.solid { background: #fff; color: #000; }
+  .btn.solid .well { background: rgba(0,0,0,.09); }
+  .btn.ghost { background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+  .btn.ghost:hover { background: rgba(255,255,255,.1); }
+  .btn.ghost .well { background: rgba(255,255,255,.1); }
+
+  /* Floating island nav */
+  .nav { position: fixed; top: 1.25rem; left: 50%; transform: translateX(-50%); z-index: 40;
+    display: flex; align-items: center; gap: 1.6rem; padding: .45rem .45rem .45rem 1.2rem; border-radius: 999px;
+    background: rgba(12,12,14,.6); backdrop-filter: blur(24px) saturate(1.4); -webkit-backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.09), inset 0 1px 0 rgba(255,255,255,.1); white-space: nowrap; }
+  .nav .brand { font-family: var(--mono); font-size: .8rem; letter-spacing: -.01em; }
+  .nav .links { display: flex; gap: 1.4rem; font-size: .85rem; color: var(--muted); }
+  .nav .links a { transition: color .5s var(--spring); }
+  .nav .links a:hover { color: var(--text); }
+  .nav .cta { padding: .5rem 1rem; border-radius: 999px; background: #fff; color: #000; font-size: .82rem; font-weight: 500;
+    transition: transform .6s var(--spring); }
+  .nav .cta:active { transform: scale(.97); }
+  .burger { display: none; position: relative; width: 2.3rem; height: 2.3rem; border: 0; border-radius: 50%;
+    background: rgba(255,255,255,.08); cursor: pointer; }
+  .burger::before, .burger::after { content: ""; position: absolute; left: 50%; top: 50%; width: 14px; height: 1.25px; background: #fff;
+    transition: transform .6s var(--spring); }
+  .burger::before { transform: translate(-50%, -3.5px); }
+  .burger::after { transform: translate(-50%, 3.5px); }
+  .open .burger::before { transform: translate(-50%, 0) rotate(45deg); }
+  .open .burger::after { transform: translate(-50%, 0) rotate(-45deg); }
+  .overlay { position: fixed; inset: 0; z-index: 30; display: grid; align-content: center; gap: .4rem; padding: 2rem;
+    background: rgba(5,5,6,.82); backdrop-filter: blur(40px); -webkit-backdrop-filter: blur(40px);
+    opacity: 0; pointer-events: none; transition: opacity .6s var(--spring); }
+  .open .overlay { opacity: 1; pointer-events: auto; }
+  .overlay a { font-size: 2.4rem; font-weight: 500; letter-spacing: -.03em; opacity: 0; transform: translateY(3rem);
+    transition: transform .8s var(--spring), opacity .8s var(--spring); }
+  .open .overlay a { opacity: 1; transform: none; }
+  .open .overlay a:nth-child(1) { transition-delay: .08s; }
+  .open .overlay a:nth-child(2) { transition-delay: .14s; }
+  .open .overlay a:nth-child(3) { transition-delay: .20s; }
+  .open .overlay a:nth-child(4) { transition-delay: .26s; }
+  .open .overlay a:nth-child(5) { transition-delay: .32s; }
+  .open .overlay a:nth-child(6) { transition-delay: .38s; }
+
+  /* Double bezel: a glass plate (core) seated in a tray (shell), concentric corners. */
+  .shell { --r: 2rem; --pad: .4rem; padding: var(--pad); border-radius: var(--r);
+    background: rgba(255,255,255,.03); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+  .core { height: 100%; border-radius: calc(var(--r) - var(--pad)); padding: clamp(1.4rem, 2.4vw, 2rem);
+    background: rgba(255,255,255,.035);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 1px rgba(255,255,255,.04); }
+  .core.flush { padding: 0; overflow: hidden; background: #0a0b0d; }
+
+  /* Hero */
+  .hero { padding-top: 11rem; padding-bottom: 5rem; }
+  .hero .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(2rem, 5vw, 5rem); align-items: center; }
+  .hero .actions { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 2.4rem; }
+  .hero .fine { margin-top: 2.2rem; font-size: .8rem; color: var(--faint); max-width: 30rem; }
+  .cascade { position: relative; aspect-ratio: 1 / 1.02; }
+  .cascade .shell { position: absolute; width: 78%; --r: 1.5rem; --pad: .3rem;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), 0 40px 120px -30px rgba(69,230,161,.18);
+    transition: transform 1s var(--spring); }
+  .cascade .back { right: 0; top: 0; transform: rotate(3deg); opacity: .8; }
+  .cascade .front { left: 0; bottom: 0; transform: rotate(-2deg); }
+  .cascade:hover .back { transform: rotate(4.5deg) translate(1.2%, -1.2%); }
+  .cascade:hover .front { transform: rotate(-1deg) translate(-1%, 1%); }
+
+  /* Status bento */
+  .head { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 2rem; align-items: end; margin-bottom: 3.5rem; }
+  .head p { color: var(--muted); font-weight: 300; }
+  .bento { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 1rem; }
+  .bento > * { grid-column: span 4; }
+  .bento .wide { grid-column: span 8; }
+  .bento .half { grid-column: span 6; }
+  .state { display: inline-flex; align-items: center; gap: .5rem; font-family: var(--mono); font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; }
+  .state i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px currentColor; }
+  .ok { color: var(--emerald); } .warn { color: var(--amber); } .no { color: var(--coral); } .info { color: var(--ice); }
+  .core h3 { margin-top: 1.4rem; }
+  .core p { margin-top: .7rem; color: var(--muted); font-size: .95rem; font-weight: 300; }
+  .core p.pull { font-size: clamp(1.5rem, 2.6vw, 2.2rem); line-height: 1.2; letter-spacing: -.03em; font-weight: 400; color: var(--text) !important; margin-top: 1.4rem !important; }
+
+  /* Requirements */
+  .split { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: clamp(2rem, 6vw, 6rem); align-items: start; }
+  .split .sticky { position: sticky; top: 7rem; }
+  .list { list-style: none; padding: 0; }
+  .list li { display: grid; grid-template-columns: 3rem 1fr; gap: 1rem; padding: 1.4rem 0; box-shadow: inset 0 -1px 0 var(--hair); }
+  .list li:last-child { box-shadow: none; }
+  .list .n { font-family: var(--mono); font-size: .75rem; color: var(--faint); padding-top: .3rem; }
+  .list strong { font-weight: 500; }
+  .list span { display: block; color: var(--muted); font-size: .93rem; font-weight: 300; margin-top: .2rem; }
+
+  /* Contribute */
+  .tags { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: 1.2rem; }
+  .tag { font-family: var(--mono); font-size: .68rem; padding: .2rem .6rem; border-radius: 999px; color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair); }
+  .doc { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0; box-shadow: inset 0 -1px 0 var(--hair);
+    transition: transform .6s var(--spring); }
+  .doc:last-child { box-shadow: none; }
+  .doc:hover { transform: translateX(6px); }
+  .doc b { font-weight: 500; display: block; }
+  .doc small { color: var(--muted); font-size: .85rem; font-weight: 300; }
+  .doc svg { width: 16px; height: 16px; flex: none; color: var(--faint); }
+
+  footer { padding: 3rem 0 4rem; color: var(--faint); font-size: .82rem; }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; padding-top: 2rem; box-shadow: inset 0 1px 0 var(--hair); }
+  footer a { color: var(--muted); transition: color .5s var(--spring); }
+  footer a:hover { color: var(--text); }
+
+  /* Scroll entry */
+  .reveal { opacity: 0; transform: translateY(3.5rem); filter: blur(10px);
+    transition: opacity 1s var(--spring), transform 1s var(--spring), filter 1s var(--spring); transition-delay: var(--d, 0s); }
+  .reveal.in { opacity: 1; transform: none; filter: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .reveal { opacity: 1; transform: none; filter: none; transition: none; }
+    html { scroll-behavior: auto; }
+  }
+
+  @media (max-width: 767px) {
+    .wrap { width: calc(100% - 2rem); }
+    section { padding-block: 5rem; }
+    .nav { gap: .8rem; }
+    .nav .links, .nav .cta { display: none; }
+    .burger { display: block; }
+    .hero { padding-top: 7rem; }
+    .hero .grid, .head, .split { grid-template-columns: 1fr; }
+    .cascade { aspect-ratio: auto; display: grid; gap: 1rem; }
+    .cascade .shell { position: static; width: 100%; transform: none !important; opacity: 1; }
+    .bento > *, .bento .wide, .bento .half { grid-column: span 12; }
+    .split .sticky { position: static; }
+  }
+
+  /* Terminal output and diagrams: a flush core with scrolling monospace. */
+  .term { margin-top: clamp(3rem, 6vw, 5rem); --r: 1.5rem; --pad: .3rem;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), 0 40px 120px -30px rgba(69,230,161,.18); }
+  .term .bar { display: flex; align-items: center; gap: .45rem; padding: .8rem 1.1rem; box-shadow: inset 0 -1px 0 var(--hair);
+    font-family: var(--mono); font-size: .72rem; color: var(--faint); }
+  .term .bar i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.14); }
+  .term .bar span { margin-left: .6rem; }
+  pre { font-family: var(--mono); font-size: clamp(.62rem, 1.05vw, .8rem); line-height: 1.65; color: rgba(255,255,255,.8);
+    padding: 1.2rem 1.4rem 1.5rem; overflow-x: auto; white-space: pre; tab-size: 4; }
+  pre .p { color: var(--emerald); } pre .d { color: var(--faint); } pre .h { color: var(--text); } pre .a { color: var(--amber); }
+  .dashboard-shot { max-width: 54rem; margin: 2.5rem auto 0; }
+  .dashboard-shot img { width: 100%; }
+  .caption { margin-top: 1rem; font-size: .8rem; color: var(--faint); }
+  .core p a, .lede a, .head p a { box-shadow: inset 0 -1px 0 rgba(255,255,255,.3); transition: box-shadow .5s var(--spring); }
+  .core p a:hover, .lede a:hover, .head p a:hover { box-shadow: inset 0 -1px 0 var(--emerald); }
+  .list code { color: var(--muted); }
+  .list a { box-shadow: inset 0 -1px 0 rgba(255,255,255,.3); transition: box-shadow .5s var(--spring); }
+  .list a:hover { box-shadow: inset 0 -1px 0 var(--emerald); }
+  .bento .half .core.flush img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; }
+  .suite-links { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin-top: 1.2rem !important; font-size: .85rem !important; }
+</style>
+<noscript><style>.reveal { opacity: 1; transform: none; filter: none; }</style></noscript>
+</head>
+<body>
+<div class="atmosphere"></div>
+
+<header id="top">
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="#top">drivemanager</a>
+    <div class="links">
+      <a href="#views">Views</a>
+      <a href="#does">What it does</a>
+      <a href="#copy">Copy</a>
+      <a href="#suite">The suite</a>
+      <a href="#get">Get it</a>
+    </div>
+    <a class="cta" href="https://github.com/JoeMatt/DriveManager">GitHub</a>
+    <button class="burger" aria-label="Menu" aria-expanded="false"></button>
+  </nav>
+  <div class="overlay">
+    <a href="#views">Views</a>
+    <a href="#does">What it does</a>
+    <a href="#copy">Copy</a>
+    <a href="#suite">The suite</a>
+    <a href="#get">Get it</a>
+    <a href="https://github.com/JoeMatt/DriveManager">GitHub</a>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <span class="eyebrow reveal"><i></i>Mac · External drives · Ports and cables</span>
+      <h1 class="reveal" style="--d:.08s; max-width: 17ch">Every drive on your Mac, and the port it hangs off.</h1>
+      <p class="lede reveal" style="--d:.16s; max-width: 44rem">A desk full of drives turns into guesswork: which one sits behind the slow hub, which holds the only copy, which is safe to unplug. Drive Manager scans the Mac and draws it. Each physical drive, the port and hub it is plugged into, the volumes on it, how fast and how full it is, and what you said it is for.</p>
+      <div class="actions reveal" style="--d:.24s">
+        <a class="btn solid" href="https://github.com/JoeMatt/DriveManager/releases/download/v0.1.1/DriveManager-0.1.1-arm64.dmg">Download for Mac
+          <span class="well"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span></a>
+        <a class="btn ghost" href="https://github.com/JoeMatt/DriveManager">View the source
+          <span class="well"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"/></svg></span></a>
+      </div>
+      <p class="fine reveal" style="--d:.32s">Free, with the source on GitHub. Scanning only reads. It writes when you ask it to: a speed test, a copy, a mount or an eject.</p>
+
+      <figure class="dashboard-shot reveal">
+        <div class="shell"><div class="core flush">
+          <a href="images/rack.png" aria-label="Open the full-size Rack view">
+            <img src="images/rack.png" width="1600" height="1523" decoding="async" alt="Drive Manager's Rack view: one row per drive grouped by port, with bay lights for a Drobo and a four-bay dock, a bar per volume, read speed and a role badge.">
+          </a>
+        </div></div>
+        <figcaption class="caption">The Rack view, from the project's design mockups, filled with a scan of a Mac Studio taken in November 2026.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="views">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="eyebrow reveal">Views</span>
+          <h2 class="reveal" style="--d:.08s">Three views of the same scan.</h2>
+        </div>
+        <p class="reveal" style="--d:.16s">One inventory, drawn three ways. Switch between them without rescanning. The pictures here are the design mockups the app was built from.</p>
+      </div>
+      <div class="bento">
+        <div class="shell reveal"><div class="core">
+          <span class="state ok"><i></i>Rack</span>
+          <h3>One row per drive</h3>
+          <p>Drives grouped by the port they are on. Bay lights for multi-bay enclosures, a bar for each volume, the measured read speed and the role you gave the drive.</p>
+        </div></div>
+        <div class="shell reveal" style="--d:.08s"><div class="core">
+          <span class="state info"><i></i>Wiring</span>
+          <h3>The cable tree</h3>
+          <p>From the Mac outward: port, hub, drive. Each link is coloured by its speed, so a fast SSD stuck behind a slow hub stands out.</p>
+        </div></div>
+        <div class="shell reveal" style="--d:.16s"><div class="core">
+          <span class="state warn"><i></i>Wall</span>
+          <h3>Sorted by what to do</h3>
+          <p>A column for each role: keep plugged in, portable, drawer, needs attention. Drives that are not plugged in keep their place.</p>
+        </div></div>
+        <div class="shell half reveal"><div class="core flush">
+          <a href="images/wiring.png" aria-label="Open the full-size Wiring view">
+            <img src="images/wiring.png" width="1600" height="1400" loading="lazy" decoding="async" alt="The Wiring view: a tree from the Mac Studio through each Thunderbolt and USB port and hub to the drives, with links coloured by speed.">
+          </a>
+        </div></div>
+        <div class="shell half reveal" style="--d:.08s"><div class="core flush">
+          <a href="images/wall.png" aria-label="Open the full-size Wall view">
+            <img src="images/wall.png" width="1600" height="1000" loading="lazy" decoding="async" alt="The Wall view: drive cards in four columns, Keep plugged in, Portable, Drawer and Needs attention.">
+          </a>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="does">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="eyebrow reveal">What it does</span>
+          <h2 class="reveal" style="--d:.08s">Answers about a drive without unplugging it.</h2>
+        </div>
+        <p class="reveal" style="--d:.16s">The scan is live: plug a drive in or pull one out and the views update, naming the drive by the nickname you gave it.</p>
+      </div>
+      <div class="bento">
+        <div class="shell wide reveal"><div class="core">
+          <span class="state ok"><i></i>Colour by</span>
+          <p class="pull">Colour every drive by role, speed, free space, filesystem, connection or tag.</p>
+          <p>The same views answer different questions. Which drives are nearly full. Which are on a 5 Gb/s link. Which are still HFS+.</p>
+        </div></div>
+        <div class="shell reveal" style="--d:.08s"><div class="core">
+          <span class="state info"><i></i>Notes</span>
+          <h3>Nicknames, roles, tags</h3>
+          <p>Name a drive, give it a role, tag drives and volumes, and add notes. A search box finds them. It is all saved on your Mac in <code>~/Library/Application Support/DriveManager</code>.</p>
+        </div></div>
+        <div class="shell reveal"><div class="core">
+          <span class="state info"><i></i>Speed test</span>
+          <h3>Measured, not guessed</h3>
+          <p>Writes a 2 GB temporary file, reads it back, removes it and stores the result.</p>
+        </div></div>
+        <div class="shell reveal" style="--d:.08s"><div class="core">
+          <span class="state ok"><i></i>Mount and eject</span>
+          <h3>Never forced</h3>
+          <p>Mount, unmount and eject from the app. A volume that is busy refuses, as it should.</p>
+        </div></div>
+        <div class="shell reveal" style="--d:.16s"><div class="core">
+          <span class="state info"><i></i>Menu bar</span>
+          <h3>A drive monitor</h3>
+          <p>A menu bar item keeps watch with the window closed. Switch it off in Settings if you do not want it.</p>
+        </div></div>
+        <div class="shell wide reveal"><div class="core">
+          <span class="state warn"><i></i>Drive log</span>
+          <h3>A record of every bare drive you dock</h3>
+          <p>Each SATA drive that sits in a USB dock is logged from its SMART data: model, firmware, size, powered-on time, remapped, pending and uncorrectable sectors, cable errors, a GOOD, WATCH or FAILING grade and an SMR flag. Add the sticker label, a decision and notes, then export the lot as Markdown. This part needs <a href="https://joemattiello.dev/usbsmart/">USBSmart</a>.</p>
+        </div></div>
+        <div class="shell reveal" style="--d:.08s"><div class="core">
+          <span class="state info"><i></i>Command line</span>
+          <h3>The same data as JSON</h3>
+          <p><code>DriveManager --dump</code> prints the scanned inventory. <code>--drivelog</code> prints the report for what is docked now.</p>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="copy">
+    <div class="wrap split">
+      <div class="sticky">
+        <span class="eyebrow reveal">Copy</span>
+        <h2 class="reveal" style="--d:.08s">Copy between drives, then prove it.</h2>
+        <p class="lede reveal" style="--d:.16s">The Copy tab moves folders from one drive to another and checks every file it wrote. Sources are only ever opened read-only and nothing is deleted. It was written for emptying old drives that hold the only copy of something.</p>
+      </div>
+      <div class="shell reveal"><div class="core">
+        <span class="state ok"><i></i>What happens to each file</span>
+        <ul class="list" style="margin-top:1rem">
+          <li><span class="n">01</span><div><strong>Read with the cache bypassed</strong><span>A SHA-256 checksum is taken while the file is read.</span></div></li>
+          <li><span class="n">02</span><div><strong>Written to a hidden part file</strong><span>A separate writer puts it in <code>.name.dmpart</code>, so a half-finished copy never carries the real name.</span></div></li>
+          <li><span class="n">03</span><div><strong>Read back from the destination</strong><span>The copy is checked against the checksum, then renamed into place.</span></div></li>
+          <li><span class="n">04</span><div><strong>Cloned when it can be</strong><span>Files on the same APFS volume are cloned instantly.</span></div></li>
+          <li><span class="n">05</span><div><strong>Existing files are left alone</strong><span>Same size and date: skipped. Different: untouched, unless you switch on "Replace files that differ".</span></div></li>
+          <li><span class="n">06</span><div><strong>Also from Terminal</strong><span><code>DriveManager --copy [--no-verify] [--overwrite] &lt;source&gt;... &lt;destination folder&gt;</code></span></div></li>
+        </ul>
+        <p style="margin-top:1.4rem">Hard links are copied as separate files. Copy logs are kept in <code>logs/</code> beside the notes.</p>
+      </div></div>
+    </div>
+  </section>
+
+  <section id="suite">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="eyebrow reveal">The suite</span>
+          <h2 class="reveal" style="--d:.08s">Three Mac storage tools that work together.</h2>
+        </div>
+        <p class="reveal" style="--d:.16s">Each one works alone. Installed together, Drive Manager shows SMART health from USBSmart and bay, alert and history data from Drobo DriverKit.</p>
+      </div>
+      <div class="bento">
+        <div class="shell reveal"><div class="core">
+          <span class="state ok"><i></i>This page</span>
+          <h3>Drive Manager</h3>
+          <p>The map: every drive, the port and hub it is on, its volumes, speed and free space. Verified copies between drives.</p>
+          <p class="suite-links"><a href="https://github.com/JoeMatt/DriveManager">Source on GitHub</a></p>
+        </div></div>
+        <div class="shell reveal" style="--d:.08s"><div class="core">
+          <span class="state info"><i></i>Drive health</span>
+          <h3>USBSmart</h3>
+          <p>SMART health, temperature and wear for SATA drives in USB docks, read through a DriverKit driver with the Mac's security left alone.</p>
+          <p class="suite-links"><a href="https://joemattiello.dev/usbsmart/">Project page</a> <a href="https://github.com/JoeMatt/usbsmart">Source on GitHub</a></p>
+        </div></div>
+        <div class="shell reveal" style="--d:.16s"><div class="core">
+          <span class="state info"><i></i>Drobo arrays</span>
+          <h3>Drobo DriverKit</h3>
+          <p>A DriverKit driver and dashboard for the Drobo 8D Thunderbolt array on Apple silicon: capacity, drive bays and volume health.</p>
+          <p class="suite-links"><a href="https://joemattiello.dev/drobo-driverkit/">Project page</a> <a href="https://github.com/JoeMatt/drobo-driverkit">Source on GitHub</a></p>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="get">
+    <div class="wrap split">
+      <div class="sticky">
+        <span class="eyebrow reveal">Get it</span>
+        <h2 class="reveal" style="--d:.08s">Download Drive Manager 0.1.1</h2>
+        <p class="lede reveal" style="--d:.16s">The download is signed with Developer ID and notarized by Apple. You can install it without a developer account or Xcode. Older versions and checksums are on the <a href="https://github.com/JoeMatt/DriveManager/releases">releases page</a>.</p>
+        <div class="actions reveal" style="--d:.24s; margin-top:2rem; display:flex">
+          <a class="btn solid" href="https://github.com/JoeMatt/DriveManager/releases/download/v0.1.1/DriveManager-0.1.1-arm64.dmg">Download DMG
+            <span class="well"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span></a>
+        </div>
+      </div>
+      <div class="shell reveal"><div class="core">
+        <span class="state info"><i></i>What you need</span>
+        <ul class="list" style="margin-top:1rem">
+          <li><span class="n">01</span><div><strong>An Apple silicon Mac</strong><span>Requires macOS 14 or later.</span></div></li>
+          <li><span class="n">02</span><div><strong>The app in Applications</strong><span>Open the DMG and drag Drive Manager into Applications. There is no driver to approve.</span></div></li>
+          <li><span class="n">03</span><div><strong>USBSmart, if you want drive health</strong><span>SMART health and the drive log come from <a href="https://joemattiello.dev/usbsmart/">USBSmart</a>. Self-tests need version 0.5.0 or later.</span></div></li>
+          <li><span class="n">04</span><div><strong>Drobo DriverKit, if you have a Drobo</strong><span>Bay, alert and history data come from <a href="https://joemattiello.dev/drobo-driverkit/">Drobo DriverKit</a>.</span></div></li>
+          <li><span class="n">05</span><div><strong>Or build it yourself</strong><span>Clone the repository and run <code>./build.sh --open</code>. Needs Xcode's Swift toolchain.</span></div></li>
+        </ul>
+      </div></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 <a href="https://github.com/JoeMatt">Joseph Mattiello</a>. Storage management suite: <a href="https://joemattiello.dev/usbsmart/">USBSmart</a> · <a href="https://joemattiello.dev/drobo-driverkit/">Drobo DriverKit</a>.</span>
+    <span><a href="https://github.com/JoeMatt/DriveManager">github.com/JoeMatt/DriveManager</a></span>
+  </div>
+</footer>
+
+<script>
+  const header = document.querySelector('header');
+  const burger = document.querySelector('.burger');
+  const setOpen = open => { header.classList.toggle('open', open); burger.setAttribute('aria-expanded', open); };
+  burger.addEventListener('click', () => setOpen(!header.classList.contains('open')));
+  document.querySelectorAll('.overlay a').forEach(a => a.addEventListener('click', () => setOpen(false)));
+
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => { if (entry.isIntersecting) { entry.target.classList.add('in'); observer.unobserve(entry.target); } });
+  }, { threshold: 0.08, rootMargin: '0px 0px -4% 0px' });
+  document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+</script>
+</body>
+</html>
