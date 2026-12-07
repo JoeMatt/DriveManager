@@ -7,11 +7,15 @@ cd "$(dirname "$0")"
 VERSION="${VERSION:-0.1}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
-swift build -c release
+swift build -c release -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 APP="build/Drive Manager.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS"
 cp .build/release/DriveManager "$APP/Contents/MacOS/DriveManager"
 mkdir -p "$APP/Contents/Resources"; cp -R Artwork "$APP/Contents/Resources/Artwork"
+mv "$APP/Contents/Resources/Artwork/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+mkdir -p "$APP/Contents/Frameworks"
+SPARKLE=".build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
+ditto "$SPARKLE" "$APP/Contents/Frameworks/Sparkle.framework"
 cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -19,11 +23,18 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>CFBundleName</key><string>Drive Manager</string>
 <key>CFBundleIdentifier</key><string>com.joemattiello.DriveManager</string>
 <key>CFBundleExecutable</key><string>DriveManager</string>
+<key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$VERSION</string>
 <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>SUFeedURL</key><string>https://github.com/JoeMatt/DriveManager/releases/latest/download/appcast.xml</string>
+<key>SUPublicEDKey</key><string>xaNwa8oH5KmElpr3mlizhQy1BdfN0oInmze7XNQQhyw=</string>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SURequireSignedFeed</key><true/>
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUAutomaticallyUpdate</key><false/>
 <key>NSBonjourServices</key><array><string>_drivelink._tcp</string></array>
 <key>NSLocalNetworkUsageDescription</key><string>Drive Manager finds other Macs you have paired so it can show and manage their drives.</string>
 </dict></plist>
@@ -31,7 +42,15 @@ P
 if [[ "$SIGN_IDENTITY" == "-" ]]; then
   codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 else
-  codesign --force --sign "$SIGN_IDENTITY" --timestamp --options runtime "$APP"
+  sparkle="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+  sign=(codesign --force --sign "$SIGN_IDENTITY" --timestamp --options runtime)
+  "${sign[@]}" "$sparkle/Autoupdate"
+  "${sign[@]}" "$sparkle/Updater.app"
+  for service in "$sparkle"/XPCServices/*.xpc(N); do
+    "${sign[@]}" "$service"
+  done
+  "${sign[@]}" "$sparkle"
+  "${sign[@]}" "$APP"
 fi
 echo "Built $APP"
 [[ "$1" == "--open" ]] && open "$APP" || true

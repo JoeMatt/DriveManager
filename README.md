@@ -4,6 +4,9 @@ A read-only macOS dashboard for the Mac Studio: which physical drive is on which
 
 [Project page](https://joemattiello.dev/DriveManager/) · [Download for Mac](https://github.com/JoeMatt/DriveManager/releases/latest)
 
+Drive Manager checks for signed updates automatically. Use **Check for Updates…** from the app
+menu to check immediately.
+
 - Three views of the same data: Rack, Wiring, Wall.
 - "Colour by" lenses: role, speed, free space, filesystem, connection.
 - Live: updates when a drive is plugged in or unplugged, and names it by nickname.
