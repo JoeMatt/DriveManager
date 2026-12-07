@@ -1,0 +1,31 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, test and package (ad hoc signed)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: swift test
+      # The same packaging the release runs, without Developer ID or notarization.
+      - name: Package
+        run: VERSION=0.0.0 scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriveManager-dev-arm64
+          path: build/release/DriveManager-*.dmg
+          if-no-files-found: error
+          retention-days: 14
