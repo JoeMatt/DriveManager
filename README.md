@@ -1,5 +1,10 @@
 # Drive Manager
 
+[![Build](https://github.com/JoeMatt/DriveManager/workflows/Build/badge.svg)](https://github.com/JoeMatt/DriveManager/blob/main/.github/workflows/build.yml)
+[![Release](https://github.com/JoeMatt/DriveManager/workflows/Release/badge.svg)](https://github.com/JoeMatt/DriveManager/blob/main/.github/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/JoeMatt/DriveManager?label=release)](https://github.com/JoeMatt/DriveManager/releases/latest)
+[![Discussions](https://img.shields.io/badge/GitHub-Discussions-57606a?logo=github)](https://github.com/JoeMatt/DriveManager/discussions)
+
 A read-only macOS dashboard for the Mac Studio: which physical drive is on which port and hub, what volumes it holds, how fast and how full it is, and what it's for.
 
 [Project page](https://joemattiello.dev/DriveManager/) · [Download for Mac](https://github.com/JoeMatt/DriveManager/releases/latest)
