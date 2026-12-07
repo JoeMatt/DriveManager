@@ -81,10 +81,9 @@ enum HardwareScanner {
             // Disk image stacks can omit Physical Interconnect.
             if inter == "Virtual Interface" || d.ancestors.contains(where: { diskImageAncestors.contains($0.cls) }) {
                 guard includeImages else { continue }
-                let key = "image:\(d.mediaName):\(d.size)"
-                if var e = byKey[key] {
-                    e.disks.append(d.bsd); byKey[key] = e
-                } else {
+                // One entry per attached image: nothing is remembered about them, so the BSD name will do.
+                let key = "image:\(d.bsd)"
+                if byKey[key] == nil {
                     order.append(key)
                     byKey[key] = Device(id: key, model: d.mediaName.isEmpty ? "Disk Image" : d.mediaName, vendor: "", serial: nil, media: "?", bus: diskImageBus,
                                         linkBps: nil, size: d.size, disks: [d.bsd], volumes: [], route: [Hop(id: "port:images", name: "Disk images", linkBps: nil)])

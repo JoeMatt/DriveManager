@@ -88,8 +88,8 @@ final class Store: ObservableObject {
 
     /// A click on a drive: plain selects it alone, Command adds or removes it, Shift selects
     /// everything from the last drive clicked to this one.
-    func pick(_ d: Device, toggle: Bool, range: Bool) {
-        let order = visible.map(\.id)
+    /// `order` is the drives as the active view lays them out, so a Shift-click run is the run on screen.
+    func pick(_ d: Device, toggle: Bool, range: Bool, order: [String]) {
         if range, let anchor = selection, let a = order.firstIndex(of: anchor), let b = order.firstIndex(of: d.id) {
             picked.formUnion(order[min(a, b)...max(a, b)])
         } else if toggle {
@@ -117,7 +117,9 @@ final class Store: ObservableObject {
     }
 
     func mayEject(_ d: Device) -> Bool {
-        d.connected && d.bus != "Internal" && busy[d.id] == nil
+        // On this Mac: never the startup disk, nor a drive with a copy or a mount in progress.
+        if d.machine == nil { return remoteMayEject(d) }
+        return d.connected && d.bus != "Internal" && busy[d.id] == nil && d.volumes.allSatisfy { busy[$0.busyKey] == nil }
     }
 
     /// Every tag in use on this Mac and the paired ones, for completing what is typed.

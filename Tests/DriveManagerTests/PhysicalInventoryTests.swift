@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import DriveManager
 
 final class PhysicalInventoryTests: XCTestCase {
@@ -12,9 +13,10 @@ final class PhysicalInventoryTests: XCTestCase {
     }
 
     func testDiskImagesAreListedOnTheirOwnPortWhenAskedFor() {
-        let disks = [rawDisk("disk8", parent: "AppleDiskImageDevice"), rawDisk("disk10", parent: "IOUSBHostDevice")]
+        // Two images with the same name and size stay two entries, so ejecting one leaves the other.
+        let disks = [rawDisk("disk8", parent: "AppleDiskImageDevice"), rawDisk("disk9", parent: "AppleDiskImageDevice"), rawDisk("disk10", parent: "IOUSBHostDevice")]
         let all = HardwareScanner.devices(from: disks, includeImages: true)
-        XCTAssertEqual(all.flatMap(\.disks), ["disk8", "disk10"])
+        XCTAssertEqual(all.map(\.disks), [["disk8"], ["disk9"], ["disk10"]])
         XCTAssertEqual(all.first?.bus, diskImageBus)
         XCTAssertEqual(all.first?.route.map(\.id), ["port:images"])
     }
@@ -32,6 +34,12 @@ final class PhysicalInventoryTests: XCTestCase {
 
         XCTAssertEqual(Set(file.lastSeen.keys), Set([physical.id, misleadingName.id]))
         XCTAssertEqual(file.notes[image.id]?.nickname, "Old image")
+    }
+
+    func testShiftClickOrderFollowsTheWallColumns() {
+        let a = device(id: "a", model: "A", bus: "USB"), b = device(id: "b", model: "B", bus: "Internal"), c = device(id: "c", model: "C", bus: "USB")
+        let order = displayOrder([a, b, c], wall: true) { Bucket(order: $0.bus == "USB" ? 0 : 1, label: $0.bus, color: .clear) }
+        XCTAssertEqual(order, ["a", "c", "b"])
     }
 
     private func rawDisk(_ id: String, parent: String) -> RawDisk {

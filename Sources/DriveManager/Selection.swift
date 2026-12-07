@@ -6,6 +6,8 @@ struct DriveCard: ViewModifier {
     @EnvironmentObject var store: Store
     var device: Device
     var radius: CGFloat
+    @AppStorage("layout") private var layout = Layout.rack
+    @AppStorage("lens") private var lens = Lens.role
 
     func body(content: Content) -> some View {
         let on = store.picked.contains(device.id)
@@ -15,10 +17,22 @@ struct DriveCard: ViewModifier {
             .contentShape(Rectangle())
             .onTapGesture {
                 let keys = NSEvent.modifierFlags
-                store.pick(device, toggle: keys.contains(.command), range: keys.contains(.shift))
+                store.pick(device, toggle: keys.contains(.command), range: keys.contains(.shift),
+                           order: displayOrder(store.visible, wall: layout == .wall, bucket: { lens.bucket($0, store.note($0)) }))
             }
             .contextMenu { DriveActions(devices: on ? store.pickedDevices : [device]) }
     }
+}
+
+/// Drive ids in the order the views draw them: Rack and Wiring follow the cable tree, Wall goes
+/// column by column through the lens's groups.
+func displayOrder(_ devices: [Device], wall: Bool, bucket: (Device) -> Bucket) -> [String] {
+    if wall {
+        let groups = Dictionary(grouping: devices, by: bucket)
+        return groups.keys.sorted { $0.order < $1.order }.flatMap { groups[$0] ?? [] }.map(\.id)
+    }
+    func flat(_ nodes: [TreeNode]) -> [String] { nodes.flatMap { flat($0.children) + ($0.device.map { [$0.id] } ?? []) } }
+    return flat(buildTree(devices))
 }
 
 /// Ignore, eject and forget for one drive or many. Used by the right-click menu and the side panel.
@@ -39,7 +53,7 @@ struct DriveActions: View {
             Button("Stop ignoring" + (ignored.count == 1 ? "" : " \(ignored.count) drives")) { store.setIgnored(ignored, false) }
         }
         if !ejectable.isEmpty {
-            Button("Eject" + (ejectable.count == 1 ? "" : " \(ejectable.count) drives")) { ejectable.forEach(store.eject) }
+            Button("Eject" + (ejectable.count == 1 ? "" : " \(ejectable.count) drives")) { ejectable.filter(store.mayEject).forEach(store.eject) }
         }
         if !unplugged.isEmpty {
             Button("Forget" + (unplugged.count == 1 ? "" : " \(unplugged.count) unplugged drives"), role: .destructive) { store.forget(unplugged) }
