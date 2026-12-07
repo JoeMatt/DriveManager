@@ -28,6 +28,7 @@ enum Smart {
                              concerns: r["concerns"] as? [String] ?? [], issues: r["issues"] as? [String] ?? [], attrs: attrs,
                              driveId: r["driveId"] as? String, firmware: r["firmware"] as? String, capacity: (r["capacityBytes"] as? NSNumber)?.int64Value)
             disk.rotation = r["rotation"] as? String; disk.selfTest = test
+            if let n = r["nvme"], let raw = try? JSONSerialization.data(withJSONObject: n) { disk.nvme = try? JSONDecoder().decode(NVMeHealth.self, from: raw) }
             return disk
         }
         cachedDiskOwners = diskOwners

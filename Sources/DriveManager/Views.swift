@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 private let mono = Font.system(size: 12, design: .monospaced)
@@ -269,6 +270,24 @@ struct DetailPanel: View {
                 if !device.alerts.isEmpty {
                     section("ALERTS") { ForEach(device.alerts, id: \.self) { Text("▲ " + $0).font(mono).foregroundStyle(Palette.bad) } }
                 }
+                if device.drobo != nil || (Drobo.installed && device.machine == nil && !device.bays.isEmpty) {
+                    section("DROBO") {
+                        if let s = device.drobo {
+                            if let v = s.status { row("Status", v) }
+                            if s.rebuilding == true { row("Rebuilding", s.blocksLeft.map { "\($0) blocks left" } ?? "yes") }
+                            if let v = s.dualRedundancy { row("Protection", v ? "two drives can fail" : "one drive can fail") }
+                            if let v = s.temperatureC { row("Temperature", "\(v) °C") }
+                            if let v = s.fanLevels, !v.isEmpty { row("Fans", v.map(String.init).joined(separator: ", ")) }
+                            if let v = s.spinDownMinutes { row("Spin-down", v > 0 ? "\(v) min" : "off") }
+                            if let v = s.firmware, !v.isEmpty { row("Firmware", v) }
+                            if let v = s.uptimeSeconds { row("Up for", v >= 86400 ? "\(v / 86400) d \(v % 86400 / 3600) h" : "\(v / 3600) h \(v % 3600 / 60) min") }
+                        }
+                        if Drobo.installed && device.machine == nil {
+                            Button("Open Drobo manager") { NSWorkspace.shared.openApplication(at: Drobo.app, configuration: NSWorkspace.OpenConfiguration()) }
+                                .controlSize(.small).help("Open the DroboDriverKit app for settings, drive details and rebuild progress")
+                        }
+                    }
+                }
                 if let a = device.advice, !a.isEmpty {
                     section("DROBO HISTORY") { Text(a).font(mono).foregroundStyle(Palette.warn).fixedSize(horizontal: false, vertical: true) }
                 }
@@ -276,8 +295,9 @@ struct DetailPanel: View {
                     section("SMART HEALTH") {
                         ForEach(smart) { s in
                             VStack(alignment: .leading, spacing: 2) {
-                                HStack { LED(color: s.verdict == "passed" ? (s.concerns.isEmpty ? Palette.ok : Palette.warn) : s.verdict == "failed" ? Palette.bad : Palette.off).scaleEffect(0.7); Text("\(s.disk)  \(s.model)").lineLimit(1); Spacer(); Text(s.verdict).foregroundStyle(s.verdict == "failed" ? Palette.bad : Palette.dim) }
+                                HStack { LED(color: s.verdict == "passed" ? (s.concerns.isEmpty ? Palette.ok : Palette.warn) : s.verdict == "failed" ? Palette.bad : Palette.off).scaleEffect(0.7); Text("\(s.disk)  \(s.model)").lineLimit(1); MakerBadge(model: s.model, height: 12); Spacer(); Text(s.verdict).foregroundStyle(s.verdict == "failed" ? Palette.bad : Palette.dim) }
                                 Text([s.raw(9).map { "\($0) h powered on" }, s.raw(194).map { "\($0) °C" } ?? s.raw(190).map { "\($0) °C" }, s.raw(5).map { "\($0) reallocated" }, s.raw(177).map { "wear count \($0)" }].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(Palette.dim)
+                                if let n = s.nvme { Text("NVMe · " + n.summary.joined(separator: " · ")).foregroundStyle(Palette.dim).fixedSize(horizontal: false, vertical: true) }
                                 ForEach(s.issues, id: \.self) { Text("▲ " + $0).foregroundStyle(Palette.bad).fixedSize(horizontal: false, vertical: true) }
                                 ForEach(s.concerns, id: \.self) { Text("△ " + $0).foregroundStyle(Palette.warn).fixedSize(horizontal: false, vertical: true) }
                             }.font(.system(size: 11, design: .monospaced))
@@ -287,7 +307,7 @@ struct DetailPanel: View {
                 if !device.bays.isEmpty {
                     section("BAYS") {
                         ForEach(device.bays) { b in
-                            HStack { LED(color: b.ok ? Palette.ok : Palette.bad).scaleEffect(0.7); Text("\(b.id)  \(fmtBytes(b.bytes))  \(b.model)").lineLimit(1); Spacer(); Text(b.status).foregroundStyle(b.ok ? Palette.dim : Palette.bad) }.font(.system(size: 11, design: .monospaced))
+                            HStack { LED(color: b.ok ? Palette.ok : Palette.bad).scaleEffect(0.7); Text("\(b.id)  \(fmtBytes(b.bytes))  \(b.model)").lineLimit(1); MakerBadge(model: b.model, height: 12); Spacer(); Text(b.status).foregroundStyle(b.ok ? Palette.dim : Palette.bad) }.font(.system(size: 11, design: .monospaced))
                         }
                     }
                 }

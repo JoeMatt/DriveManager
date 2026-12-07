@@ -48,6 +48,47 @@ struct SelfTestState: Codable, Hashable {
     var ataErrorCount: Int?
 }
 
+/// An NVMe drive's health log, which it has in place of SMART attributes (usbsmart 0.6.0 and later).
+struct NVMeHealth: Codable, Hashable {
+    var criticalWarning: Int?
+    var temperatureCelsius: Int?
+    var availableSparePercent: Int?
+    var spareThresholdPercent: Int?
+    var percentageUsed: Int?
+    var dataUnitsWritten: UInt64?      // units of 1000 sectors of 512 bytes
+    var powerCycles: UInt64?
+    var powerOnHours: UInt64?
+    var unsafeShutdowns: UInt64?
+    var mediaErrors: UInt64?
+    var errorLogEntries: UInt64?
+
+    /// The figures worth a line, most telling first.
+    var summary: [String] {
+        var out: [String] = []
+        if let h = powerOnHours { out.append("\(h) h powered on") }
+        if let t = temperatureCelsius { out.append("\(t) °C") }
+        if let u = percentageUsed { out.append("\(u)% of rated life used") }
+        if let s = availableSparePercent { out.append("spare \(s)%") }
+        if let w = dataUnitsWritten { out.append("\(fmtBytes(Int64(clamping: w) &* 512_000)) written") }
+        if let e = mediaErrors, e > 0 { out.append("\(e) media errors") }
+        if let u = unsafeShutdowns { out.append("\(u) unsafe shutdowns") }
+        return out
+    }
+}
+
+/// What the Drobo tool says about the whole unit, beyond its bays.
+struct DroboStatus: Codable, Hashable {
+    var status: String?
+    var firmware: String?
+    var rebuilding: Bool?
+    var blocksLeft: Int64?
+    var dualRedundancy: Bool?
+    var spinDownMinutes: Int?
+    var temperatureC: Int?
+    var uptimeSeconds: Int64?
+    var fanLevels: [Int]?
+}
+
 /// SMART health for one disk, as read by the usbsmart tool.
 struct SmartDisk: Codable, Hashable, Identifiable {
     var id: String { disk }
@@ -62,6 +103,7 @@ struct SmartDisk: Codable, Hashable, Identifiable {
     var capacity: Int64? = nil
     var rotation: String? = nil
     var selfTest: SelfTestState? = nil
+    var nvme: NVMeHealth? = nil
     func raw(_ id: Int) -> String? { attrs.first { $0.id == id }?.display }
     func num(_ id: Int) -> Int64 { attrs.first { $0.id == id }?.raw ?? 0 }
 }
@@ -96,6 +138,7 @@ struct Device: Codable, Hashable, Identifiable {
     var machine: String? = nil
     var machineName: String? = nil
     var origin: String? = nil
+    var drobo: DroboStatus? = nil
 
     var used: Int64? {
         if let usedOverride { return usedOverride }
