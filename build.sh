@@ -31,6 +31,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>NSHighResolutionCapable</key><true/>
 <key>SUFeedURL</key><string>https://github.com/JoeMatt/DriveManager/releases/latest/download/appcast.xml</string>
 <key>SUPublicEDKey</key><string>xaNwa8oH5KmElpr3mlizhQy1BdfN0oInmze7XNQQhyw=</string>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
 <key>SURequireSignedFeed</key><true/>
 <key>SUEnableAutomaticChecks</key><true/>
 <key>SUAutomaticallyUpdate</key><false/>
