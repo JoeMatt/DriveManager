@@ -159,7 +159,7 @@ struct ContentView: View {
             if !store.inventory.dongles.isEmpty && layout != .copy && layout != .drives { DongleStrip(dongles: store.inventory.dongles) }
         }
         .inspector(isPresented: Binding(get: { selected != nil }, set: { if !$0 { store.selection = nil } })) {
-            if let d = selected { DetailPanel(device: d).inspectorColumnWidth(min: 300, ideal: 360, max: 480) }
+            if let d = selected { DetailPanel(device: d).id(d.id).inspectorColumnWidth(min: 300, ideal: 360, max: 480) }
         }
         .searchable(text: $store.search, prompt: "Name, tag or volume")
         .alert("Drive Manager", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) { Button("OK") {} } message: { Text(store.message ?? "") }
