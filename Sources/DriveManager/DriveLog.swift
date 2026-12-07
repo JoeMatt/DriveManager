@@ -139,6 +139,7 @@ struct DriveLogView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Text(r.label.isEmpty ? r.model : r.label).font(.system(size: 13, weight: .bold, design: .monospaced)).lineLimit(1)
+                                    MakerBadge(model: r.model)
                                     if now.contains(r.id) { Badge(bucket: Bucket(order: 0, label: "IN DOCK", color: Palette.blue)) }
                                     if r.shingled { Badge(bucket: Bucket(order: 0, label: "SMR", color: Palette.purple)) }
                                 }
@@ -171,7 +172,7 @@ private struct DriveSheet: View {
         let g = record.grade
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(record.model).font(.system(size: 18, weight: .heavy, design: .monospaced))
+                HStack(spacing: 8) { Text(record.model).font(.system(size: 18, weight: .heavy, design: .monospaced)); MakerBadge(model: record.model, height: 18) }
                 Text("\(fmtBytes(record.capacity)) · firmware \(record.firmware) · powered on \(record.age)\(record.temp > 0 && inDock ? " · \(record.temp)°C" : "")")
                     .font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.dim)
                 Text(inDock ? "In \(record.lastDock) now" : "Last seen \(record.lastSeen.formatted(date: .abbreviated, time: .shortened)) in \(record.lastDock)")

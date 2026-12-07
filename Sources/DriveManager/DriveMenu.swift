@@ -5,7 +5,7 @@ struct DriveMenuLabel: View {
     @ObservedObject var store: Store
 
     var body: some View {
-        let disks = store.inventory.devices.filter(\.connected)
+        let disks = store.inventory.devices.filter { $0.connected && !store.isIgnored($0) }
         let health = disks.map(DriveMenuHealth.init)
         let status = health.contains(.attention) ? "Drive needs attention"
             : health.contains(.unknown) ? "SMART status unknown"
@@ -30,8 +30,8 @@ struct DriveMenu: View {
     @State private var modifierMonitor: Any?
     @State private var pendingEject: Device?
 
-    private var connected: [Device] { store.inventory.devices.filter(\.connected) }
-    private var offline: [Device] { store.inventory.devices.filter { !$0.connected } }
+    private var connected: [Device] { store.inventory.devices.filter { $0.connected && !store.isIgnored($0) } }
+    private var offline: [Device] { store.inventory.devices.filter { !$0.connected && !store.isIgnored($0) } }
     private var selected: Device? { store.inventory.devices.first { $0.id == selectedID } }
 
     var body: some View {

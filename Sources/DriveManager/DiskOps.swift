@@ -34,6 +34,13 @@ enum DiskOps {
         }
     }
 
+    /// Where a volume is mounted right now, or nil.
+    static func mountPoint(bsd: String) -> String? {
+        guard let disk = DADiskCreateFromBSDName(kCFAllocatorDefault, session, bsd),
+              let about = DADiskCopyDescription(disk) as? [String: Any] else { return nil }
+        return (about[kDADiskDescriptionVolumePathKey as String] as? URL)?.path
+    }
+
     enum Op { case mount, unmount, unmountAll, eject }
 
     /// Unmounts every volume on each physical disk of a device, then ejects it.

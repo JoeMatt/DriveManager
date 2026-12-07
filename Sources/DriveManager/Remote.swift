@@ -291,7 +291,9 @@ extension Store {
             guard volume.mount != "/", volume.mount != "/System/Volumes/Data" else { throw LinkError.remote("The startup volume stays mounted.") }
             guard busy[volume.id] == nil else { throw LinkError.remote("\(volume.name) is busy.") }
             busy[volume.id] = request.on ? "Mounting" : "Unmounting"
+            if request.on { mountsAllowed.insert(volume.id) }   // asked for in the app, so "no automount" does not apply
             let failure = await DiskOps.run(request.on ? .mount : .unmount, bsd: volume.id)
+            mountsAllowed.remove(volume.id)
             busy[volume.id] = nil
             refresh()
             if let failure { throw LinkError.remote("\(volume.name): \(failure)") }

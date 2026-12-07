@@ -1,0 +1,246 @@
+import DiskArbitration
+import Foundation
+import NetFS
+import ServiceManagement
+import SwiftUI
+
+// MARK: Volumes that should not mount by themselves
+
+/// Asked by macOS before it mounts any volume. Runs on the main queue (see `Store.watch`).
+/// Returns a dissenter, which stops the mount, for a volume whose automatic mounting is off.
+let mountApprovalCallback: DADiskMountApprovalCallback = { disk, context in
+    guard let context else { return nil }
+    let about = DADiskCopyDescription(disk) as? [String: Any] ?? [:]
+    var uuid: String?
+    if let raw = about[kDADiskDescriptionVolumeUUIDKey as String] {
+        let value = raw as CFTypeRef
+        if CFGetTypeID(value) == CFUUIDGetTypeID() { uuid = CFUUIDCreateString(kCFAllocatorDefault, (value as! CFUUID)) as String? }
+    }
+    let name = about[kDADiskDescriptionVolumeNameKey as String] as? String
+    let bsd = DADiskGetBSDName(disk).map { String(cString: $0) } ?? ""
+    let store = Unmanaged<Store>.fromOpaque(context).takeUnretainedValue()
+    let refuse = MainActor.assumeIsolated { store.refusesMount(key: uuid ?? name, bsd: bsd) }
+    guard refuse else { return nil }
+    return Unmanaged.passRetained(DADissenterCreate(kCFAllocatorDefault, DAReturn(truncatingIfNeeded: kDAReturnNotPermitted),
+                                                    "Automatic mounting is turned off for this volume in Drive Manager." as CFString))
+}
+
+extension Store {
+    func autoMounts(_ v: Volume) -> Bool { !(file.noAutoMount ?? []).contains(v.key) }
+
+    func setAutoMount(_ v: Volume, _ on: Bool) {
+        var off = Set(file.noAutoMount ?? [])
+        if on { off.remove(v.key) } else { off.insert(v.key) }
+        file.noAutoMount = off.isEmpty ? nil : off.sorted()
+        saveFile()
+    }
+
+    /// True for a volume the user said not to mount automatically, unless the mount was asked for
+    /// with this app's own Mount button.
+    func refusesMount(key: String?, bsd: String) -> Bool {
+        guard let key, !mountsAllowed.contains(bsd) else { return false }
+        return (file.noAutoMount ?? []).contains(key)
+    }
+
+    /// macOS mounts everything while it starts, before this app is running to say no. Shortly
+    /// after a start-up, unmount the volumes that should have stayed unmounted.
+    func unmountAtStartUp(_ live: [Device]) {
+        guard ProcessInfo.processInfo.systemUptime < 600, let off = file.noAutoMount, !off.isEmpty else { return }
+        for v in live.flatMap(\.volumes) where v.mount != nil && v.mount != "/" && v.mount != "/System/Volumes/Data" && off.contains(v.key) {
+            mount(v, false)
+        }
+    }
+}
+
+// MARK: Network shares
+
+/// A share on another computer that this Mac should keep mounted.
+struct NetworkShare: Codable, Hashable, Identifiable {
+    var url: String           // smb://server/share, afp://server/share or nfs://server/path
+    var auto: Bool = true     // mount when the app starts and whenever the share is found unmounted
+    var id: String { NetworkShares.key(url) }
+}
+
+enum NetworkShares {
+    static let schemes = ["smb", "afp", "nfs", "cifs"]
+
+    /// The address as typed, tidied into a URL, or nil when it is not a share address.
+    static func parse(_ typed: String) -> URL? {
+        let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let c = URLComponents(string: t), let scheme = c.scheme?.lowercased(), schemes.contains(scheme),
+              let host = c.host, !host.isEmpty, c.path.count > 1, c.password == nil else { return nil }
+        return c.url
+    }
+
+    /// One spelling per share: lowercase scheme and server, no user name, no trailing slash. The
+    /// path keeps its case (NFS exports differ by it) and a port that was typed is kept.
+    static func key(_ address: String) -> String {
+        guard let c = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)), let host = c.host else { return address.lowercased() }
+        var path = c.path
+        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+        return "\((c.scheme ?? "").lowercased())://\(host.lowercased())\(c.port.map { ":\($0)" } ?? "")\(path)"
+    }
+
+    /// Mounted network volumes: share key to where it is mounted.
+    static func mounted() -> [String: String] {
+        var out: [String: String] = [:]
+        for url in FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeURLForRemountingKey, .volumeIsLocalKey], options: []) ?? [] {
+            guard let v = try? url.resourceValues(forKeys: [.volumeURLForRemountingKey, .volumeIsLocalKey]), v.volumeIsLocal == false,
+                  let remount = v.volumeURLForRemounting else { continue }
+            out[key(remount.absoluteString)] = url.path
+        }
+        return out
+    }
+
+    /// Mounts a share, using a password saved in the keychain. With `askUser` macOS may show its
+    /// own sign-in window. Blocks until done. Returns nil on success, or why it failed.
+    static func mount(_ url: URL, askUser: Bool) -> String? {
+        let open = NSMutableDictionary(), options = NSMutableDictionary()
+        open["UIOption"] = askUser ? "AllowUI" : "NoUI"       // kNAUIOptionKey
+        options["SoftMount"] = true                            // kNetFSSoftMountKey: a dead server gives errors, not hangs
+        var points: Unmanaged<CFArray>?
+        let rc = NetFSMountURLSync(url as CFURL, nil, nil, nil, open as CFMutableDictionary, options as CFMutableDictionary, &points)
+        points?.release()
+        switch rc {
+        case 0, EEXIST: return nil
+        case EAUTH, EACCES, EPERM: return askUser ? "The server refused the sign-in." : "Needs a sign-in. Press Mount once and save the password in your keychain."
+        case ENOENT: return "The server has no share with that name."
+        case -128: return "Cancelled."
+        default: return rc > 0 ? String(cString: strerror(rc)) : "The server could not be reached (error \(rc))."
+        }
+    }
+}
+
+extension Store {
+    var shares: [NetworkShare] { file.shares ?? [] }
+
+    /// Returns why the address was not added, or nil.
+    func addShare(_ typed: String) -> String? {
+        guard let url = NetworkShares.parse(typed) else { return "Use an address like smb://server/share, afp://server/share or nfs://server/path, without a password." }
+        let share = NetworkShare(url: url.absoluteString)
+        guard !shares.contains(where: { $0.id == share.id }) else { return "That share is already in the list." }
+        file.shares = shares + [share]
+        saveFile()
+        mountShare(share, askUser: true)
+        return nil
+    }
+
+    func removeShare(_ share: NetworkShare) {
+        file.shares = shares.filter { $0.id != share.id }
+        if file.shares?.isEmpty == true { file.shares = nil }
+        shareStatus[share.id] = nil; shareRetry[share.id] = nil
+        saveFile()
+    }
+
+    func setShareAuto(_ share: NetworkShare, _ on: Bool) {
+        guard let i = file.shares?.firstIndex(where: { $0.id == share.id }) else { return }
+        file.shares?[i].auto = on
+        sharesHeld.remove(share.id)
+        saveFile()
+        if on { mountSharesIfNeeded() }
+    }
+
+    func mountShare(_ share: NetworkShare, askUser: Bool) {
+        guard let url = URL(string: share.url), busy["share:" + share.id] == nil else { return }
+        let id = share.id
+        busy["share:" + id] = "Mounting"
+        sharesHeld.remove(id)
+        Task.detached(priority: .utility) {
+            let error = NetworkShares.mount(url, askUser: askUser)
+            let mounts = NetworkShares.mounted()
+            await MainActor.run {
+                self.busy["share:" + id] = nil
+                self.shareMounts = mounts
+                self.shareStatus[id] = error
+                if error == nil { self.shareRetry[id] = nil } else {
+                    // Try again later, waiting twice as long each time, up to 15 minutes.
+                    let wait = min(900, max(60, (self.shareRetry[id]?.wait ?? 30) * 2))
+                    self.shareRetry[id] = (Date().addingTimeInterval(wait), wait)
+                }
+            }
+        }
+    }
+
+    func unmountShare(_ share: NetworkShare) {
+        guard let path = shareMounts[share.id], busy["share:" + share.id] == nil else { return }
+        let id = share.id
+        busy["share:" + id] = "Unmounting"
+        sharesHeld.insert(id)   // stays unmounted until Mount is pressed or the app is reopened
+        FileManager.default.unmountVolume(at: URL(fileURLWithPath: path), options: []) { error in
+            let mounts = NetworkShares.mounted()
+            Task { @MainActor in
+                self.busy["share:" + id] = nil
+                self.shareMounts = mounts
+                self.shareStatus[id] = error?.localizedDescription
+            }
+        }
+    }
+
+    /// Called after every scan: mounts each automatic share that is not mounted and is due a try.
+    func mountSharesIfNeeded() {
+        for share in shares where share.auto && shareMounts[share.id] == nil && !sharesHeld.contains(share.id) {
+            if let retry = shareRetry[share.id], retry.at > Date() { continue }
+            mountShare(share, askUser: false)
+        }
+    }
+}
+
+// MARK: Settings
+
+struct MountSettingsView: View {
+    @EnvironmentObject var store: Store
+    @State private var address = ""
+    @State private var problem: String?
+    @State private var openAtLogin = SMAppService.mainApp.status == .enabled
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Open Drive Manager when you log in", isOn: Binding(get: { openAtLogin }, set: { on in
+                    do {
+                        if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                        problem = nil
+                    } catch { problem = "Could not change the login item: \(error.localizedDescription)" }
+                    openAtLogin = SMAppService.mainApp.status == .enabled
+                }))
+                Text("Drive Manager has to be running to mount network shares and to hold back volumes whose automatic mounting is off. Choose that per volume in a drive's side panel.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Network shares") {
+                ForEach(store.shares) { share in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(share.url).lineLimit(1).truncationMode(.middle)
+                            Text(store.busy["share:" + share.id] ?? store.shareMounts[share.id].map { "Mounted at \($0)" } ?? store.shareStatus[share.id] ?? "Not mounted")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Toggle("Automatic", isOn: Binding(get: { share.auto }, set: { store.setShareAuto(share, $0) }))
+                            .toggleStyle(.checkbox).help("Mount when Drive Manager starts and whenever the share is found unmounted")
+                        if store.shareMounts[share.id] == nil {
+                            Button("Mount") { store.mountShare(share, askUser: true) }
+                        } else {
+                            Button("Unmount") { store.unmountShare(share) }
+                        }
+                        Button(role: .destructive) { store.removeShare(share) } label: { Image(systemName: "trash") }
+                            .help("Take this share off the list. It stays mounted if it is mounted now.")
+                    }
+                    .disabled(store.busy["share:" + share.id] != nil)
+                }
+                HStack {
+                    TextField("smb://server/share", text: $address).onSubmit(add)
+                    Button("Add", action: add).disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                Text("SMB, AFP and NFS addresses. Passwords are never stored here: macOS asks once and keeps them in your keychain.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func add() {
+        problem = store.addShare(address)
+        if problem == nil { address = "" }
+    }
+}

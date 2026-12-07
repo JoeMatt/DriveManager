@@ -1,5 +1,6 @@
 import Foundation
 import DiskArbitration
+import IOKit
 import SwiftUI
 
 /// First-run guesses for nicknames and roles, matched on model or volume names. Edit them in the app.
@@ -24,7 +25,7 @@ struct Inventory {
 
 enum Scanner {
     static func scan(forceSmart: Bool = false) -> [Device] {
-        var devs = HardwareScanner.devices()
+        var devs = HardwareScanner.devices(includeImages: UserDefaults.standard.bool(forKey: "showDiskImages"))
         let vols = VolumeScanner.volumesByDisk()
         for i in devs.indices {
             devs[i].volumes = devs[i].disks.flatMap { vols[$0] ?? [] }
@@ -46,7 +47,24 @@ enum Scanner {
 final class Store: ObservableObject {
     @Published var inventory = Inventory()
     @Published var file = NotesFile()
-    @Published var selection: String?
+    /// The drive shown in the side panel. Setting it alone selects just that drive.
+    @Published var selection: String? {
+        didSet {
+            if let selection { if !picked.contains(selection) { picked = [selection] } } else if !picked.isEmpty { picked = [] }
+        }
+    }
+    /// Every selected drive (Command-click and Shift-click add to it). Always holds `selection`.
+    @Published var picked: Set<String> = []
+    /// Network shares (Automount.swift): where each is mounted, the last error, and when to retry.
+    @Published var shareMounts: [String: String] = [:]
+    @Published var shareStatus: [String: String] = [:]
+    var shareRetry: [String: (at: Date, wait: TimeInterval)] = [:]
+    var sharesHeld: Set<String> = []
+    /// BSD names being mounted with the Mount button, which a "no automatic mount" must not stop.
+    var mountsAllowed: Set<String> = []
+    @Published var showIgnored = UserDefaults.standard.bool(forKey: "showIgnored") {
+        didSet { UserDefaults.standard.set(showIgnored, forKey: "showIgnored") }
+    }
     @Published var banner: String?
     @Published var loading = true
     @Published var search = ""
@@ -63,12 +81,53 @@ final class Store: ObservableObject {
     /// Devices matching the search box (name, model, tag, volume name).
     var visible: [Device] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
-        let pool = machineFilter == "local" ? inventory.devices : machineFilter == "all" ? allDevices : (remote.first { $0.id == machineFilter }?.devices ?? [])
+        let all = machineFilter == "local" ? inventory.devices : machineFilter == "all" ? allDevices : (remote.first { $0.id == machineFilter }?.devices ?? [])
+        let pool = showIgnored ? all : all.filter { !isIgnored($0) }
         guard !q.isEmpty else { return pool }
         return pool.filter { d in
             ([name(d), d.model, d.vendor, note(d).text] + (note(d).tags ?? []) + d.volumes.flatMap { [$0.name, $0.fs] + volumeTags($0) })
                 .contains { $0.lowercased().contains(q) }
         }
+    }
+
+    func isIgnored(_ d: Device) -> Bool { note(d).ignored ?? false }
+    var ignoredCount: Int { allDevices.filter(isIgnored).count }
+    var pickedDevices: [Device] { allDevices.filter { picked.contains($0.id) } }
+
+    /// A click on a drive: plain selects it alone, Command adds or removes it, Shift selects
+    /// everything from the last drive clicked to this one.
+    /// `order` is the drives as the active view lays them out, so a Shift-click run is the run on screen.
+    func pick(_ d: Device, toggle: Bool, range: Bool, order: [String]) {
+        if range, let anchor = selection, let a = order.firstIndex(of: anchor), let b = order.firstIndex(of: d.id) {
+            picked.formUnion(order[min(a, b)...max(a, b)])
+        } else if toggle {
+            if picked.contains(d.id) {
+                picked.remove(d.id)
+                if selection == d.id { selection = order.first { picked.contains($0) } ?? picked.first }
+            } else {
+                picked.insert(d.id)
+                selection = d.id
+            }
+        } else {
+            picked = [d.id]
+            selection = d.id
+        }
+    }
+
+    func setIgnored(_ devices: [Device], _ on: Bool) {
+        for d in devices { setNote(d.id) { $0.ignored = on ? true : nil } }
+        if on && !showIgnored { selection = nil }
+    }
+
+    /// Forgets the ones that are not plugged in; a plugged-in drive would only come straight back.
+    func forget(_ devices: [Device]) {
+        for d in devices where !d.connected { forget(d.id) }
+    }
+
+    func mayEject(_ d: Device) -> Bool {
+        // On this Mac: never the startup disk, nor a drive with a copy or a mount in progress.
+        if d.machine == nil { return remoteMayEject(d) }
+        return d.connected && d.bus != "Internal" && busy[d.id] == nil && d.volumes.allSatisfy { busy[$0.busyKey] == nil }
     }
 
     /// Every tag in use on this Mac and the paired ones, for completing what is typed.
@@ -108,8 +167,10 @@ final class Store: ObservableObject {
     func mount(_ v: Volume, _ on: Bool) {
         if v.machine != nil { remoteMount(v, on); return }
         busy[v.id] = on ? "Mounting" : "Unmounting"
+        if on { mountsAllowed.insert(v.id) }
         Task {
             let e = await DiskOps.run(on ? .mount : .unmount, bsd: v.id)
+            mountsAllowed.remove(v.id)
             busy[v.id] = nil
             if let e { message = "\(v.name): \(e)" }
             refresh()
@@ -132,18 +193,28 @@ final class Store: ObservableObject {
         if let m = d.machine { return remoteSpeedTestBlock(d, m) }
         if !d.connected { return "Not plugged in." }
         if !d.alerts.isEmpty || d.bays.contains(where: { !$0.ok }) || note(d).role == .retire || (d.smart ?? []).contains(where: { $0.verdict == "failed" }) { return "This drive is flagged as failing; not testing it." }
-        if speedTestVolume(d) == nil { return "No mounted, writable volume with 6 GB free." }
+        if speedTestVolume(d) == nil && speedTestCandidates(d).isEmpty { return "No volume with 6 GB free that is mounted or can be mounted." }
         return nil
+    }
+
+    /// True when a 2 GB test file can be written in this folder with room to spare.
+    private func speedTestUsable(_ dir: String) -> Bool {
+        let free = (try? URL(fileURLWithPath: dir).resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? 0
+        return access(dir, W_OK) == 0 && free > 6 << 30
     }
 
     private func speedTestVolume(_ d: Device) -> String? {
         for v in d.volumes {
             guard let m = v.mount else { continue }
             let dir = m == "/" ? NSTemporaryDirectory() : m
-            let free = (try? URL(fileURLWithPath: dir).resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? 0
-            if access(dir, W_OK) == 0 && free > 6 << 30 { return dir }
+            if speedTestUsable(dir) { return dir }
         }
         return nil
+    }
+
+    /// Unmounted volumes worth mounting for a test: big enough, and not known to be nearly full.
+    func speedTestCandidates(_ d: Device) -> [Volume] {
+        d.volumes.filter { v in v.mount == nil && v.size > 8 << 30 && (v.used.map { v.size - $0 > 6 << 30 } ?? true) }
     }
 
     func speedTest(_ d: Device) {
@@ -151,12 +222,33 @@ final class Store: ObservableObject {
         Task { if let e = await runSpeedTest(d) { message = e } }
     }
 
-    /// Runs one test and stores the result. Returns an error text, or nil.
+    /// Runs one test and stores the result. Returns an error text, or nil. A drive with no
+    /// mounted volume has one mounted for the test and unmounted again afterwards.
     func runSpeedTest(_ d: Device) async -> String? {
-        guard speedTestBlock(d) == nil, busy[d.id] == nil, let dir = speedTestVolume(d) else { return nil }
+        guard speedTestBlock(d) == nil, busy[d.id] == nil else { return nil }
         let id = d.id, label = name(d)
         busy[id] = "Speed test starting"
         defer { busy[id] = nil }
+        var dir = speedTestVolume(d)
+        var borrowed: Volume?
+        var leftMounted: [String] = []   // volumes mounted for the test that would not unmount again
+        if dir == nil {
+            for v in speedTestCandidates(d) {
+                busy[id] = "Mounting \(v.name)"
+                mountsAllowed.insert(v.id)
+                let refused = await DiskOps.run(.mount, bsd: v.id)
+                mountsAllowed.remove(v.id)
+                guard refused == nil else { continue }
+                if let m = DiskOps.mountPoint(bsd: v.id), speedTestUsable(m) { dir = m; borrowed = v; break }
+                if let e = await DiskOps.run(.unmount, bsd: v.id) { leftMounted.append("\(v.name) (\(e))") }
+            }
+        }
+        let stuck = { leftMounted.isEmpty ? "" : " Left mounted: " + leftMounted.joined(separator: ", ") }
+        guard let dir else {
+            if !leftMounted.isEmpty { refresh() }
+            return "\(label): none of its volumes could be mounted for writing with 6 GB free." + stuck()
+        }
+        var failure: String?
         do {
             let r = try await Task.detached(priority: .userInitiated) {
                 try Benchmark.run(directory: dir) { phase, f in
@@ -164,10 +256,16 @@ final class Store: ObservableObject {
                 }
             }.value
             setNote(id) { $0.readMBs = r.readMBs.rounded(); $0.writeMBs = r.writeMBs.rounded(); $0.speedTestedAt = Date() }
-            return nil
         } catch {
-            return "\(label): speed test failed: \(error.localizedDescription)"
+            failure = "\(label): speed test failed: \(error.localizedDescription)"
         }
+        if let borrowed {
+            busy[id] = "Unmounting \(borrowed.name)"
+            if let e = await DiskOps.run(.unmount, bsd: borrowed.id) { leftMounted.append("\(borrowed.name) (\(e))") }
+            refresh()
+        }
+        if !leftMounted.isEmpty { failure = (failure ?? "\(label): tested.") + stuck() }
+        return failure
     }
 
     @Published var driveLog = DriveLog.load()
@@ -204,8 +302,10 @@ final class Store: ObservableObject {
     /// Drives a "speed test all" would run on, and the ones it skips with the reason.
     var speedTestPlan: (run: [Device], skip: [(Device, String)]) {
         var run: [Device] = [], skip: [(Device, String)] = []
-        for d in inventory.devices where d.connected {
-            if let why = speedTestBlock(d) { skip.append((d, why)) } else { run.append(d) }
+        for d in inventory.devices where d.connected && !isIgnored(d) {
+            if let why = speedTestBlock(d) { skip.append((d, why)) }
+            else if speedTestVolume(d) == nil { skip.append((d, "Not mounted. Test it on its own to mount it for the test.")) }
+            else { run.append(d) }
         }
         return (run, skip)
     }
@@ -269,9 +369,12 @@ final class Store: ObservableObject {
         if let d = remoteDevice(id) { remoteForget(d); return }
         file.lastSeen[id] = nil; file.notes[id] = nil
         inventory.devices.removeAll { $0.id == id }
+        picked.remove(id)
         if selection == id { selection = nil }
         save()
     }
+
+    func saveFile() { save() }
 
     private func save() {
         let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -286,14 +389,19 @@ final class Store: ObservableObject {
     func refresh(forceSmart: Bool = false) {
         Task.detached(priority: .userInitiated) {
             let live = Scanner.scan(forceSmart: forceSmart)
-            await MainActor.run { self.apply(live) }
+            let mounts = NetworkShares.mounted()
+            await MainActor.run {
+                self.shareMounts = mounts
+                self.apply(live)
+                self.mountSharesIfNeeded()
+            }
         }
     }
 
     private func apply(_ live: [Device]) {
         let before = Set(inventory.devices.filter(\.connected).map(\.id))
         let now = Set(live.map(\.id))
-        for d in live {
+        for d in live where d.bus != diskImageBus {   // disk images come and go; nothing is kept about them
             if file.notes[d.id] == nil, let twin = file.lastSeen.values.first(where: { $0.id != d.id && $0.model == d.model && $0.size == d.size }), let n = file.notes[twin.id] {
                 file.notes[d.id] = n   // same drive seen earlier through a different bridge or driver
             }
@@ -310,12 +418,21 @@ final class Store: ObservableObject {
             var d = d; d.connected = false; return d
         }.sorted { name($0) < name($1) }
         if !loading {
-            let gone = before.subtracting(now), came = now.subtracting(before)
+            let quiet = { (id: String) in self.file.notes[id]?.ignored ?? false }
+            let gone = before.subtracting(now).filter { !quiet($0) }, came = now.subtracting(before).filter { !quiet($0) }
             let label = { (ids: Set<String>) in ids.compactMap { id in (live + offline).first { $0.id == id } }.map(self.name).joined(separator: ", ") }
             if !gone.isEmpty { banner = "Unplugged: \(label(gone))" } else if !came.isEmpty { banner = "Plugged in: \(label(came))" }
         }
-        inventory = Inventory(devices: live + offline, scannedAt: Date(), dongles: Dongle.scan())
+        let dongles = Dongle.scan()
+        if !loading && UserDefaults.standard.bool(forKey: "openKeyApps") {
+            // A key that was not there a moment ago: open its maker's app, once per maker.
+            let had = Set(inventory.dongles.map(\.id))
+            var opened = Set<String>()
+            for d in dongles where !had.contains(d.id) && opened.insert(d.name).inserted { d.openApp() }
+        }
+        inventory = Inventory(devices: live + offline, scannedAt: Date(), dongles: dongles)
         if DriveLog.record(live, name: name, into: &driveLog) { DriveLog.save(driveLog) }
+        if loading { unmountAtStartUp(live) }
         loading = false
         save()
     }
@@ -331,6 +448,21 @@ final class Store: ObservableObject {
         }
         DARegisterDiskAppearedCallback(s, nil, cb, ctx)
         DARegisterDiskDisappearedCallback(s, nil, cb, ctx)
+        DARegisterDiskMountApprovalCallback(s, nil, mountApprovalCallback, ctx)
         DASessionSetDispatchQueue(s, .main)
+
+        // Licence keys are not disks, so DiskArbitration says nothing when one is plugged in.
+        guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        IONotificationPortSetDispatchQueue(port, .main)
+        let usb: IOServiceMatchingCallback = { ctx, found in
+            while case let e = IOIteratorNext(found), e != 0 { IOObjectRelease(e) }   // emptying it arms the next notice
+            guard let ctx else { return }
+            let store = Unmanaged<Store>.fromOpaque(ctx).takeUnretainedValue()
+            Task { @MainActor in store.refreshSoon() }
+        }
+        for event in [kIOFirstMatchNotification, kIOTerminatedNotification] {
+            var found: io_iterator_t = 0
+            if IOServiceAddMatchingNotification(port, event, IOServiceMatching("IOUSBHostDevice"), usb, ctx, &found) == KERN_SUCCESS { usb(ctx, found) }
+        }
     }
 }

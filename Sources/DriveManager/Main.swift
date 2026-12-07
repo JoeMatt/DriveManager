@@ -80,18 +80,19 @@ struct DriveManagerApp: App {
     private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
     @NSApplicationDelegateAdaptor(DriveManagerAppDelegate.self) private var appDelegate
     @AppStorage("showMenuBarMonitor") private var showMenuBarMonitor = true
+    @AppStorage("openKeyApps") private var openKeyApps = true
     @StateObject private var store: Store
     @StateObject private var remote: RemoteCoordinator
     init() {
         let store = Store()
         _store = StateObject(wrappedValue: store)
         _remote = StateObject(wrappedValue: RemoteCoordinator(store: store))
-        UserDefaults.standard.register(defaults: ["showMenuBarMonitor": true])
+        UserDefaults.standard.register(defaults: ["showMenuBarMonitor": true, "openKeyApps": true])
         NSApplication.shared.setActivationPolicy(.regular)
     }
     var body: some Scene {
         Window("Drive Manager", id: driveManagerWindowID) {
-            ContentView().environmentObject(store).preferredColorScheme(.dark).frame(minWidth: 1000, minHeight: 640)
+            ContentView().environmentObject(store).preferredColorScheme(.dark).frame(minWidth: 760, minHeight: 480)
         }
 
         .commands {
@@ -100,15 +101,27 @@ struct DriveManagerApp: App {
             }
         }
 
+        Window("Drive Details", id: detailWindowID) {
+            DetailHost().environmentObject(store).preferredColorScheme(.dark)
+                .frame(minWidth: 320, minHeight: 400).background(FloatingWindow())
+        }
+        .defaultSize(width: 380, height: 720)
+        .windowResizability(.contentMinSize)
+
         Settings {
             TabView {
                 Form {
                     Toggle("Keep Drive Manager in the menu bar", isOn: $showMenuBarMonitor)
                     Text("Close the main window and continue monitoring drives from the menu bar.")
                         .foregroundStyle(.secondary)
+                    Toggle("Open a licence key's app when the key is plugged in", isOn: $openKeyApps)
+                    Text("iLok License Manager, eLicenser Control Center and CodeMeter Control Center, when installed. Keys already plugged in when Drive Manager starts do not open anything.")
+                        .foregroundStyle(.secondary)
                 }
                 .padding(24)
                 .tabItem { Label("General", systemImage: "gearshape") }
+                MountSettingsView().environmentObject(store)
+                    .tabItem { Label("Mounting", systemImage: "externaldrive.connected.to.line.below") }
                 RemoteSettingsView(appName: "Drive Manager", hosting: remote.hosting, machines: remote.machines)
                     .tabItem { Label("Other Macs", systemImage: "network") }
             }
@@ -130,36 +143,27 @@ struct ContentView: View {
     @AppStorage("showMenuBarMonitor") private var showMenuBarMonitor = true
     @AppStorage("layout") private var layout = Layout.rack
     @AppStorage("lens") private var lens = Lens.role
+    @AppStorage("showDiskImages") private var showDiskImages = false
+    @AppStorage("detailPlacement") private var placement = DetailPlacement.right
+    @Environment(\.openWindow) private var openWindow
     @State private var confirmTestAll = false
 
     var body: some View {
-        let selected = store.allDevices.first { $0.id == store.selection }
-        VStack(spacing: 0) {
-            if let b = store.banner {
-                Text(b).font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(.black)
-                    .frame(maxWidth: .infinity).padding(8).background(Palette.warn)
-                    .onTapGesture { store.banner = nil }
-                    .task(id: b) { try? await Task.sleep(for: .seconds(12)); store.banner = nil }
+        // Details belong to the views that show drives; the Drives log and Copy tabs get the full width.
+        let showDetail = store.selection != nil && [Layout.rack, .wiring, .wall].contains(layout)
+        HStack(spacing: 0) {
+            if showDetail && placement == .left {
+                DetailHost().frame(width: 360)
+                Divider()
             }
-            ForEach(store.remote.filter { $0.status != nil && ["all", $0.id].contains(store.machineFilter) }) { group in
-                Text("\(group.name): \(group.status ?? "")").font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.dim)
-                    .frame(maxWidth: .infinity).padding(6).background(Palette.panel2)
-            }
-            Group {
-                if store.loading { ProgressView("Reading drives…").frame(maxWidth: .infinity, maxHeight: .infinity) } else {
-                    switch layout {
-                    case .rack: RackView(lens: lens)
-                    case .wiring: WiringView(lens: lens)
-                    case .wall: WallView(lens: lens)
-                    case .drives: DriveLogView()
-                    case .copy: CopyView()
-                    }
-                }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Palette.bg)
-            if !store.inventory.dongles.isEmpty && layout != .copy && layout != .drives { DongleStrip(dongles: store.inventory.dongles) }
+            content
         }
-        .inspector(isPresented: Binding(get: { selected != nil }, set: { if !$0 { store.selection = nil } })) {
-            if let d = selected { DetailPanel(device: d).id(d.id).inspectorColumnWidth(min: 300, ideal: 360, max: 480) }
+        .inspector(isPresented: Binding(get: { showDetail && placement == .right }, set: { if !$0 && showDetail && placement == .right { store.selection = nil } })) {
+            DetailHost().inspectorColumnWidth(min: 300, ideal: 360, max: 480)
+        }
+        .onChange(of: store.selection) { _, now in if now != nil && placement == .window { openWindow(id: detailWindowID) } }
+        .onChange(of: placement) { _, now in
+            if now != .window { dismissWindow(id: detailWindowID) } else if store.selection != nil { openWindow(id: detailWindowID) }
         }
         .searchable(text: $store.search, prompt: "Name, tag or volume")
         .alert("Drive Manager", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) { Button("OK") {} } message: { Text(store.message ?? "") }
@@ -193,6 +197,14 @@ struct ContentView: View {
                 }
             }
             ToolbarItem {
+                Menu {
+                    Toggle("Ignored drives (\(store.ignoredCount))", isOn: $store.showIgnored)
+                    Toggle("Mounted disk images", isOn: $showDiskImages)
+                } label: { Label("Show", systemImage: "eye") }
+                .help("Choose whether ignored drives and mounted disk images are listed")
+                .onChange(of: showDiskImages) { store.refresh() }
+            }
+            ToolbarItem {
                 Picker("Colour by", selection: $lens) { ForEach(Lens.allCases) { Text("Colour by: " + $0.rawValue).tag($0) } }
             }
             ToolbarItem {
@@ -213,4 +225,32 @@ struct ContentView: View {
             }
         }
     }
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            if let b = store.banner {
+                Text(b).font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(.black)
+                    .frame(maxWidth: .infinity).padding(8).background(Palette.warn)
+                    .onTapGesture { store.banner = nil }
+                    .task(id: b) { try? await Task.sleep(for: .seconds(12)); store.banner = nil }
+            }
+            ForEach(store.remote.filter { $0.status != nil && ["all", $0.id].contains(store.machineFilter) }) { group in
+                Text("\(group.name): \(group.status ?? "")").font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.dim)
+                    .frame(maxWidth: .infinity).padding(6).background(Palette.panel2)
+            }
+            Group {
+                if store.loading { ProgressView("Reading drives…").frame(maxWidth: .infinity, maxHeight: .infinity) } else {
+                    switch layout {
+                    case .rack: RackView(lens: lens)
+                    case .wiring: WiringView(lens: lens)
+                    case .wall: WallView(lens: lens)
+                    case .drives: DriveLogView()
+                    case .copy: CopyView()
+                    }
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Palette.bg)
+            if !store.inventory.dongles.isEmpty && layout != .copy && layout != .drives { DongleStrip(dongles: store.inventory.dongles) }
+        }
+    }
+
 }

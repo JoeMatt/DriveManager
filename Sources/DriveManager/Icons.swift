@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import IOKit
 
@@ -75,11 +76,53 @@ struct GenericIconView: View {
     }
 }
 
-/// USB licence keys. Shown so nobody unplugs them by accident; the app never does anything to them.
+/// A maker of USB licence keys and the app that manages its keys.
+struct DongleKind {
+    var vendor: Int            // USB vendor id
+    var prefix: String
+    var name: String
+    var icon: GenericIcon
+    var appName: String
+    var bundleIDs: [String]
+    var appNames: [String]     // names to look for in the Applications folders when no bundle id matches
+
+    static let all = [
+        DongleKind(vendor: 0x088E, prefix: "ilok", name: "iLok", icon: .ilok, appName: "iLok License Manager",
+                   bundleIDs: ["com.paceap.iLokLicenseManager"], appNames: ["iLok License Manager"]),
+        DongleKind(vendor: 0x0819, prefix: "elicenser", name: "Steinberg eLicenser", icon: .elicenser, appName: "eLicenser Control Center",
+                   bundleIDs: ["com.eLicenser.eLicenserControl", "com.steinberg.eLicenserControl"], appNames: ["eLicenser Control Center"]),
+        DongleKind(vendor: 0x064F, prefix: "codemeter", name: "CodeMeter", icon: .ilok, appName: "CodeMeter Control Center",
+                   bundleIDs: ["com.wibu.CodeMeter"], appNames: ["CodeMeter", "CodeMeter Control Center"]),
+    ]
+
+    /// Where the maker's app is installed, or nil.
+    var app: URL? {
+        for id in bundleIDs { if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return u } }
+        let folders = ["/Applications", "/Applications/Utilities", NSHomeDirectory() + "/Applications"]
+        for folder in folders {
+            for n in appNames {
+                let u = URL(fileURLWithPath: folder).appendingPathComponent(n + ".app")
+                if FileManager.default.fileExists(atPath: u.path) { return u }
+            }
+        }
+        return nil
+    }
+}
+
+/// USB licence keys. Shown so nobody unplugs them by accident. The app never does anything to a
+/// key; it can open the maker's own app when one is plugged in.
 struct Dongle: Identifiable, Hashable {
     var id: String
     var name: String
     var icon: GenericIcon
+    var kind: DongleKind? { DongleKind.all.first { id.hasPrefix($0.prefix + ":") } }
+
+    /// Opens the maker's app. Returns false when it is not installed.
+    @discardableResult func openApp() -> Bool {
+        guard let url = kind?.app else { return false }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        return true
+    }
 
     static func scan() -> [Dongle] {
         var it: io_iterator_t = 0
@@ -91,8 +134,9 @@ struct Dongle: Identifiable, Hashable {
             func prop(_ k: String) -> Any? { IORegistryEntryCreateCFProperty(e, k as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() }
             let vendor = (prop("idVendor") as? Int) ?? 0
             let loc = (prop("locationID") as? Int) ?? out.count
-            if vendor == 2190 { out.append(Dongle(id: "ilok:\(loc)", name: "iLok", icon: .ilok)) }
-            if vendor == 2073 { out.append(Dongle(id: "elicenser:\(loc)", name: "Steinberg eLicenser", icon: .elicenser)) }
+            if let kind = DongleKind.all.first(where: { $0.vendor == vendor }) {
+                out.append(Dongle(id: "\(kind.prefix):\(loc)", name: kind.name, icon: kind.icon))
+            }
         }
         return out
     }
@@ -107,6 +151,9 @@ struct DongleStrip: View {
                 HStack(spacing: 6) {
                     GenericIconView(icon: d.icon).frame(width: 26, height: 26).background(Color.white, in: RoundedRectangle(cornerRadius: 5))
                     Text(d.name).font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    if let kind = d.kind, kind.app != nil {
+                        Button("Open") { d.openApp() }.controlSize(.small).help("Open \(kind.appName)")
+                    }
                 }
             }
             Spacer()

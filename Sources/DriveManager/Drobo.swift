@@ -2,6 +2,8 @@ import Foundation
 
 /// Reads bay and health status from the Drobo command-line tool, when installed.
 enum Drobo {
+    static let app = URL(fileURLWithPath: "/Applications/DroboDriverKit.app")
+    static var installed: Bool { FileManager.default.fileExists(atPath: app.path) }
     static func apply(to d: inout Device) {
         guard let data = Shell.run("/Applications/DroboDriverKit.app/Contents/MacOS/drobo", ["all", "--json"]),
               let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
@@ -10,6 +12,10 @@ enum Drobo {
             if let t = (dev["totalBytes"] as? NSNumber)?.int64Value, t > 0 { d.size = t }
             d.usedOverride = (dev["usedBytes"] as? NSNumber)?.int64Value
             d.serial = dev["serial"] as? String ?? d.serial
+            d.drobo = DroboStatus(status: dev["status"] as? String, firmware: dev["firmware"] as? String, rebuilding: dev["rebuilding"] as? Bool,
+                                  blocksLeft: (dev["blocksLeft"] as? NSNumber)?.int64Value, dualRedundancy: dev["dualDiskRedundancy"] as? Bool,
+                                  spinDownMinutes: (dev["spinDownMinutes"] as? NSNumber)?.intValue, temperatureC: (dev["temperatureC"] as? NSNumber)?.intValue,
+                                  uptimeSeconds: (dev["uptimeSeconds"] as? NSNumber)?.int64Value, fanLevels: dev["fanLevels"] as? [Int])
         }
         d.bays = (j["drives"] as? [[String: Any]] ?? []).map {
             let status = $0["status"] as? String ?? ""
