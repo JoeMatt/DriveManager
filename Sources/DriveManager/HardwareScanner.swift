@@ -15,6 +15,9 @@ struct RawDisk {
     let ancestors: [RawAncestor]   // nearest parent first
 }
 
+/// The `bus` of a mounted disk image, which is shown only when asked for and never remembered.
+let diskImageBus = "Disk Image"
+
 enum HardwareScanner {
     private static let diskImageAncestors: Set<String> = [
         "AppleDiskImageDevice", "AppleDiskImagesController", "IOHDIXController",
@@ -67,7 +70,8 @@ enum HardwareScanner {
     }
 
     /// Turns the raw chains into devices (grouped by physical box) with a cable path each.
-    static func devices(from disks: [RawDisk] = rawDisks()) -> [Device] {
+    /// Mounted disk images are left out unless `includeImages` is set.
+    static func devices(from disks: [RawDisk] = rawDisks(), includeImages: Bool = false) -> [Device] {
         var byKey: [String: Device] = [:]
         var order: [String] = []
         for d in disks {
@@ -76,6 +80,15 @@ enum HardwareScanner {
             let inter = proto["Physical Interconnect"] as? String ?? "?"
             // Disk image stacks can omit Physical Interconnect.
             if inter == "Virtual Interface" || d.ancestors.contains(where: { diskImageAncestors.contains($0.cls) }) {
+                guard includeImages else { continue }
+                let key = "image:\(d.mediaName):\(d.size)"
+                if var e = byKey[key] {
+                    e.disks.append(d.bsd); byKey[key] = e
+                } else {
+                    order.append(key)
+                    byKey[key] = Device(id: key, model: d.mediaName.isEmpty ? "Disk Image" : d.mediaName, vendor: "", serial: nil, media: "?", bus: diskImageBus,
+                                        linkBps: nil, size: d.size, disks: [d.bsd], volumes: [], route: [Hop(id: "port:images", name: "Disk images", linkBps: nil)])
+                }
                 continue
             }
             let location = proto["Physical Interconnect Location"] as? String ?? ""

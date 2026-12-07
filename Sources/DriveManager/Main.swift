@@ -130,6 +130,7 @@ struct ContentView: View {
     @AppStorage("showMenuBarMonitor") private var showMenuBarMonitor = true
     @AppStorage("layout") private var layout = Layout.rack
     @AppStorage("lens") private var lens = Lens.role
+    @AppStorage("showDiskImages") private var showDiskImages = false
     @State private var confirmTestAll = false
 
     var body: some View {
@@ -159,7 +160,11 @@ struct ContentView: View {
             if !store.inventory.dongles.isEmpty && layout != .copy && layout != .drives { DongleStrip(dongles: store.inventory.dongles) }
         }
         .inspector(isPresented: Binding(get: { selected != nil }, set: { if !$0 { store.selection = nil } })) {
-            if let d = selected { DetailPanel(device: d).id(d.id).inspectorColumnWidth(min: 300, ideal: 360, max: 480) }
+            if store.picked.count > 1 {
+                BulkPanel(devices: store.pickedDevices).inspectorColumnWidth(min: 300, ideal: 360, max: 480)
+            } else if let d = selected {
+                DetailPanel(device: d).id(d.id).inspectorColumnWidth(min: 300, ideal: 360, max: 480)
+            }
         }
         .searchable(text: $store.search, prompt: "Name, tag or volume")
         .alert("Drive Manager", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) { Button("OK") {} } message: { Text(store.message ?? "") }
@@ -191,6 +196,14 @@ struct ContentView: View {
                     }
                     .help("Show drives on every paired Mac, this Mac, or one Mac")
                 }
+            }
+            ToolbarItem {
+                Menu {
+                    Toggle("Ignored drives (\(store.ignoredCount))", isOn: $store.showIgnored)
+                    Toggle("Mounted disk images", isOn: $showDiskImages)
+                } label: { Label("Show", systemImage: "eye") }
+                .help("Choose whether ignored drives and mounted disk images are listed")
+                .onChange(of: showDiskImages) { store.refresh() }
             }
             ToolbarItem {
                 Picker("Colour by", selection: $lens) { ForEach(Lens.allCases) { Text("Colour by: " + $0.rawValue).tag($0) } }

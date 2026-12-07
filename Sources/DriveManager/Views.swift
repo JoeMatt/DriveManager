@@ -76,9 +76,7 @@ struct RackUnit: View {
         .padding(.horizontal, 14).padding(.vertical, 10)
         .background(LinearGradient(colors: [Palette.panel2, Palette.panel], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 4))
         .overlay(alignment: .leading) { Rectangle().fill(b.color).frame(width: 4).clipShape(RoundedRectangle(cornerRadius: 2)) }
-        .overlay(RoundedRectangle(cornerRadius: 4).stroke(store.selection == device.id ? Color.white : Palette.line))
-        .opacity(device.connected ? 1 : 0.6)
-        .contentShape(Rectangle()).onTapGesture { store.selection = device.id }
+        .modifier(DriveCard(device: device, radius: 4))
     }
 }
 
@@ -157,9 +155,7 @@ private struct WireCard: View {
         .padding(10).frame(width: 470, alignment: .leading)
         .background(Palette.panel, in: RoundedRectangle(cornerRadius: 6))
         .overlay(alignment: .leading) { Rectangle().fill(b.color).frame(width: 5).clipShape(RoundedRectangle(cornerRadius: 2)) }
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(store.selection == device.id ? Color.white : Palette.line))
-        .opacity(device.connected ? 1 : 0.6)
-        .contentShape(Rectangle()).onTapGesture { store.selection = device.id }
+        .modifier(DriveCard(device: device, radius: 6))
     }
 }
 
@@ -214,9 +210,7 @@ private struct WallCard: View {
         }
         .padding(14)
         .background(Palette.panel, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(store.selection == device.id ? Color.white : Palette.line))
-        .opacity(device.connected ? 1 : 0.6)
-        .contentShape(Rectangle()).onTapGesture { store.selection = device.id }
+        .modifier(DriveCard(device: device, radius: 8))
     }
 }
 
@@ -314,6 +308,8 @@ struct DetailPanel: View {
                         }.font(.system(size: 11, design: .monospaced)).padding(.vertical, 3)
                     }
                 }
+                Button(store.isIgnored(device) ? "Stop ignoring this drive" : "Ignore this drive") { store.setIgnored([device], !store.isIgnored(device)) }
+                    .help("An ignored drive is hidden from every view and the menu bar until you turn on Show, Ignored drives")
                 if !device.connected {
                     Button("Forget this drive", role: .destructive) { store.forget(device.id) }
                 }

@@ -24,7 +24,7 @@ struct Inventory {
 
 enum Scanner {
     static func scan(forceSmart: Bool = false) -> [Device] {
-        var devs = HardwareScanner.devices()
+        var devs = HardwareScanner.devices(includeImages: UserDefaults.standard.bool(forKey: "showDiskImages"))
         let vols = VolumeScanner.volumesByDisk()
         for i in devs.indices {
             devs[i].volumes = devs[i].disks.flatMap { vols[$0] ?? [] }
@@ -46,7 +46,17 @@ enum Scanner {
 final class Store: ObservableObject {
     @Published var inventory = Inventory()
     @Published var file = NotesFile()
-    @Published var selection: String?
+    /// The drive shown in the side panel. Setting it alone selects just that drive.
+    @Published var selection: String? {
+        didSet {
+            if let selection { if !picked.contains(selection) { picked = [selection] } } else if !picked.isEmpty { picked = [] }
+        }
+    }
+    /// Every selected drive (Command-click and Shift-click add to it). Always holds `selection`.
+    @Published var picked: Set<String> = []
+    @Published var showIgnored = UserDefaults.standard.bool(forKey: "showIgnored") {
+        didSet { UserDefaults.standard.set(showIgnored, forKey: "showIgnored") }
+    }
     @Published var banner: String?
     @Published var loading = true
     @Published var search = ""
@@ -63,12 +73,51 @@ final class Store: ObservableObject {
     /// Devices matching the search box (name, model, tag, volume name).
     var visible: [Device] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
-        let pool = machineFilter == "local" ? inventory.devices : machineFilter == "all" ? allDevices : (remote.first { $0.id == machineFilter }?.devices ?? [])
+        let all = machineFilter == "local" ? inventory.devices : machineFilter == "all" ? allDevices : (remote.first { $0.id == machineFilter }?.devices ?? [])
+        let pool = showIgnored ? all : all.filter { !isIgnored($0) }
         guard !q.isEmpty else { return pool }
         return pool.filter { d in
             ([name(d), d.model, d.vendor, note(d).text] + (note(d).tags ?? []) + d.volumes.flatMap { [$0.name, $0.fs] + volumeTags($0) })
                 .contains { $0.lowercased().contains(q) }
         }
+    }
+
+    func isIgnored(_ d: Device) -> Bool { note(d).ignored ?? false }
+    var ignoredCount: Int { allDevices.filter(isIgnored).count }
+    var pickedDevices: [Device] { allDevices.filter { picked.contains($0.id) } }
+
+    /// A click on a drive: plain selects it alone, Command adds or removes it, Shift selects
+    /// everything from the last drive clicked to this one.
+    func pick(_ d: Device, toggle: Bool, range: Bool) {
+        let order = visible.map(\.id)
+        if range, let anchor = selection, let a = order.firstIndex(of: anchor), let b = order.firstIndex(of: d.id) {
+            picked.formUnion(order[min(a, b)...max(a, b)])
+        } else if toggle {
+            if picked.contains(d.id) {
+                picked.remove(d.id)
+                if selection == d.id { selection = order.first { picked.contains($0) } ?? picked.first }
+            } else {
+                picked.insert(d.id)
+                selection = d.id
+            }
+        } else {
+            picked = [d.id]
+            selection = d.id
+        }
+    }
+
+    func setIgnored(_ devices: [Device], _ on: Bool) {
+        for d in devices { setNote(d.id) { $0.ignored = on ? true : nil } }
+        if on && !showIgnored { selection = nil }
+    }
+
+    /// Forgets the ones that are not plugged in; a plugged-in drive would only come straight back.
+    func forget(_ devices: [Device]) {
+        for d in devices where !d.connected { forget(d.id) }
+    }
+
+    func mayEject(_ d: Device) -> Bool {
+        d.connected && d.bus != "Internal" && busy[d.id] == nil
     }
 
     /// Every tag in use on this Mac and the paired ones, for completing what is typed.
@@ -204,7 +253,7 @@ final class Store: ObservableObject {
     /// Drives a "speed test all" would run on, and the ones it skips with the reason.
     var speedTestPlan: (run: [Device], skip: [(Device, String)]) {
         var run: [Device] = [], skip: [(Device, String)] = []
-        for d in inventory.devices where d.connected {
+        for d in inventory.devices where d.connected && !isIgnored(d) {
             if let why = speedTestBlock(d) { skip.append((d, why)) } else { run.append(d) }
         }
         return (run, skip)
@@ -269,6 +318,7 @@ final class Store: ObservableObject {
         if let d = remoteDevice(id) { remoteForget(d); return }
         file.lastSeen[id] = nil; file.notes[id] = nil
         inventory.devices.removeAll { $0.id == id }
+        picked.remove(id)
         if selection == id { selection = nil }
         save()
     }
@@ -293,7 +343,7 @@ final class Store: ObservableObject {
     private func apply(_ live: [Device]) {
         let before = Set(inventory.devices.filter(\.connected).map(\.id))
         let now = Set(live.map(\.id))
-        for d in live {
+        for d in live where d.bus != diskImageBus {   // disk images come and go; nothing is kept about them
             if file.notes[d.id] == nil, let twin = file.lastSeen.values.first(where: { $0.id != d.id && $0.model == d.model && $0.size == d.size }), let n = file.notes[twin.id] {
                 file.notes[d.id] = n   // same drive seen earlier through a different bridge or driver
             }
@@ -310,7 +360,8 @@ final class Store: ObservableObject {
             var d = d; d.connected = false; return d
         }.sorted { name($0) < name($1) }
         if !loading {
-            let gone = before.subtracting(now), came = now.subtracting(before)
+            let quiet = { (id: String) in self.file.notes[id]?.ignored ?? false }
+            let gone = before.subtracting(now).filter { !quiet($0) }, came = now.subtracting(before).filter { !quiet($0) }
             let label = { (ids: Set<String>) in ids.compactMap { id in (live + offline).first { $0.id == id } }.map(self.name).joined(separator: ", ") }
             if !gone.isEmpty { banner = "Unplugged: \(label(gone))" } else if !came.isEmpty { banner = "Plugged in: \(label(came))" }
         }

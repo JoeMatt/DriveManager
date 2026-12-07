@@ -133,6 +133,7 @@ struct Note: Codable, Hashable {
     var text: String = ""
     var tags: [String]?
     var speedTestedAt: Date?
+    var ignored: Bool?        // hidden from every view until "Show ignored drives" is on
 }
 
 struct NotesFile: Codable {

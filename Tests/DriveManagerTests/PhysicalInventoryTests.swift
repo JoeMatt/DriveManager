@@ -11,6 +11,14 @@ final class PhysicalInventoryTests: XCTestCase {
         XCTAssertEqual(HardwareScanner.devices(from: disks).flatMap(\.disks), ["disk10"])
     }
 
+    func testDiskImagesAreListedOnTheirOwnPortWhenAskedFor() {
+        let disks = [rawDisk("disk8", parent: "AppleDiskImageDevice"), rawDisk("disk10", parent: "IOUSBHostDevice")]
+        let all = HardwareScanner.devices(from: disks, includeImages: true)
+        XCTAssertEqual(all.flatMap(\.disks), ["disk8", "disk10"])
+        XCTAssertEqual(all.first?.bus, diskImageBus)
+        XCTAssertEqual(all.first?.route.map(\.id), ["port:images"])
+    }
+
     func testRememberedImagesAreRemovedWhilePhysicalDrivesAndNotesAreRetained() {
         let image = device(id: "disk:Apple Disk Image:1024", model: "Apple Disk Image", bus: "?")
         let physical = device(id: "disk:USB Flash Drive:1024", model: "USB Flash Drive", bus: "?")
