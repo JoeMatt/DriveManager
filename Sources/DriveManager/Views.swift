@@ -235,13 +235,13 @@ struct DetailPanel: View {
                 TagEditor(prompt: "Add a tag (music, backup, games…)", tags: note.tags ?? []) { t in store.setNote(device.id) { $0.tags = t.isEmpty ? nil : t } }
                 if device.connected {
                     HStack {
-                        Button("Speed test") { confirmSpeed = true }.disabled(store.speedTestBlock(device) != nil || store.busy[device.id] != nil).help(store.speedTestBlock(device) ?? "Writes a 2 GB test file, reads it back and removes it")
+                        Button("Speed test") { confirmSpeed = true }.disabled(store.speedTestBlock(device) != nil || store.busy[device.id] != nil).help(store.speedTestBlock(device) ?? "Writes a 2 GB test file, reads it back and removes it. An unmounted drive is mounted for the test and unmounted afterwards.")
                         if device.bus != "Internal" { Button("Eject") { store.eject(device) }.disabled(store.busy[device.id] != nil).help("Unmount every volume so it is safe to unplug") }
                         if let b = store.busy[device.id] { ProgressView().controlSize(.small); Text(b).font(mono).foregroundStyle(Palette.warn) }
                     }
                     .confirmationDialog("Run a speed test on \(store.name(device))?", isPresented: $confirmSpeed) {
                         Button("Write and read a 2 GB test file") { store.speedTest(device) }
-                    } message: { Text("A temporary 2 GB file is written to the drive, read back and deleted. Nothing else on the drive is touched.") }
+                    } message: { Text("A temporary 2 GB file is written to the drive, read back and deleted. Nothing else on the drive is touched." + (device.volumes.contains { $0.mount != nil } ? "" : " None of its volumes is mounted, so one is mounted for the test and unmounted afterwards.")) }
                 }
                 section("HARDWARE") {
                     if let mac = device.machineName { row("Mac", mac) }

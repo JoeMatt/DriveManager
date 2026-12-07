@@ -193,18 +193,28 @@ final class Store: ObservableObject {
         if let m = d.machine { return remoteSpeedTestBlock(d, m) }
         if !d.connected { return "Not plugged in." }
         if !d.alerts.isEmpty || d.bays.contains(where: { !$0.ok }) || note(d).role == .retire || (d.smart ?? []).contains(where: { $0.verdict == "failed" }) { return "This drive is flagged as failing; not testing it." }
-        if speedTestVolume(d) == nil { return "No mounted, writable volume with 6 GB free." }
+        if speedTestVolume(d) == nil && speedTestCandidates(d).isEmpty { return "No volume with 6 GB free that is mounted or can be mounted." }
         return nil
+    }
+
+    /// True when a 2 GB test file can be written in this folder with room to spare.
+    private func speedTestUsable(_ dir: String) -> Bool {
+        let free = (try? URL(fileURLWithPath: dir).resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? 0
+        return access(dir, W_OK) == 0 && free > 6 << 30
     }
 
     private func speedTestVolume(_ d: Device) -> String? {
         for v in d.volumes {
             guard let m = v.mount else { continue }
             let dir = m == "/" ? NSTemporaryDirectory() : m
-            let free = (try? URL(fileURLWithPath: dir).resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? 0
-            if access(dir, W_OK) == 0 && free > 6 << 30 { return dir }
+            if speedTestUsable(dir) { return dir }
         }
         return nil
+    }
+
+    /// Unmounted volumes worth mounting for a test: big enough, and not known to be nearly full.
+    func speedTestCandidates(_ d: Device) -> [Volume] {
+        d.volumes.filter { v in v.mount == nil && v.size > 8 << 30 && (v.used.map { v.size - $0 > 6 << 30 } ?? true) }
     }
 
     func speedTest(_ d: Device) {
@@ -212,12 +222,28 @@ final class Store: ObservableObject {
         Task { if let e = await runSpeedTest(d) { message = e } }
     }
 
-    /// Runs one test and stores the result. Returns an error text, or nil.
+    /// Runs one test and stores the result. Returns an error text, or nil. A drive with no
+    /// mounted volume has one mounted for the test and unmounted again afterwards.
     func runSpeedTest(_ d: Device) async -> String? {
-        guard speedTestBlock(d) == nil, busy[d.id] == nil, let dir = speedTestVolume(d) else { return nil }
+        guard speedTestBlock(d) == nil, busy[d.id] == nil else { return nil }
         let id = d.id, label = name(d)
         busy[id] = "Speed test starting"
         defer { busy[id] = nil }
+        var dir = speedTestVolume(d)
+        var borrowed: Volume?
+        if dir == nil {
+            for v in speedTestCandidates(d) {
+                busy[id] = "Mounting \(v.name)"
+                mountsAllowed.insert(v.id)
+                let refused = await DiskOps.run(.mount, bsd: v.id)
+                mountsAllowed.remove(v.id)
+                guard refused == nil else { continue }
+                if let m = DiskOps.mountPoint(bsd: v.id), speedTestUsable(m) { dir = m; borrowed = v; break }
+                _ = await DiskOps.run(.unmount, bsd: v.id)
+            }
+        }
+        guard let dir else { return "\(label): none of its volumes could be mounted for writing with 6 GB free." }
+        var failure: String?
         do {
             let r = try await Task.detached(priority: .userInitiated) {
                 try Benchmark.run(directory: dir) { phase, f in
@@ -225,10 +251,17 @@ final class Store: ObservableObject {
                 }
             }.value
             setNote(id) { $0.readMBs = r.readMBs.rounded(); $0.writeMBs = r.writeMBs.rounded(); $0.speedTestedAt = Date() }
-            return nil
         } catch {
-            return "\(label): speed test failed: \(error.localizedDescription)"
+            failure = "\(label): speed test failed: \(error.localizedDescription)"
         }
+        if let borrowed {
+            busy[id] = "Unmounting \(borrowed.name)"
+            if let e = await DiskOps.run(.unmount, bsd: borrowed.id), failure == nil {
+                failure = "\(label): tested, but \(borrowed.name) was left mounted: \(e)"
+            }
+            refresh()
+        }
+        return failure
     }
 
     @Published var driveLog = DriveLog.load()
@@ -266,7 +299,9 @@ final class Store: ObservableObject {
     var speedTestPlan: (run: [Device], skip: [(Device, String)]) {
         var run: [Device] = [], skip: [(Device, String)] = []
         for d in inventory.devices where d.connected && !isIgnored(d) {
-            if let why = speedTestBlock(d) { skip.append((d, why)) } else { run.append(d) }
+            if let why = speedTestBlock(d) { skip.append((d, why)) }
+            else if speedTestVolume(d) == nil { skip.append((d, "Not mounted. Test it on its own to mount it for the test.")) }
+            else { run.append(d) }
         }
         return (run, skip)
     }
