@@ -231,6 +231,7 @@ final class Store: ObservableObject {
         defer { busy[id] = nil }
         var dir = speedTestVolume(d)
         var borrowed: Volume?
+        var leftMounted: [String] = []   // volumes mounted for the test that would not unmount again
         if dir == nil {
             for v in speedTestCandidates(d) {
                 busy[id] = "Mounting \(v.name)"
@@ -239,10 +240,14 @@ final class Store: ObservableObject {
                 mountsAllowed.remove(v.id)
                 guard refused == nil else { continue }
                 if let m = DiskOps.mountPoint(bsd: v.id), speedTestUsable(m) { dir = m; borrowed = v; break }
-                _ = await DiskOps.run(.unmount, bsd: v.id)
+                if let e = await DiskOps.run(.unmount, bsd: v.id) { leftMounted.append("\(v.name) (\(e))") }
             }
         }
-        guard let dir else { return "\(label): none of its volumes could be mounted for writing with 6 GB free." }
+        let stuck = { leftMounted.isEmpty ? "" : " Left mounted: " + leftMounted.joined(separator: ", ") }
+        guard let dir else {
+            if !leftMounted.isEmpty { refresh() }
+            return "\(label): none of its volumes could be mounted for writing with 6 GB free." + stuck()
+        }
         var failure: String?
         do {
             let r = try await Task.detached(priority: .userInitiated) {
@@ -256,11 +261,10 @@ final class Store: ObservableObject {
         }
         if let borrowed {
             busy[id] = "Unmounting \(borrowed.name)"
-            if let e = await DiskOps.run(.unmount, bsd: borrowed.id), failure == nil {
-                failure = "\(label): tested, but \(borrowed.name) was left mounted: \(e)"
-            }
+            if let e = await DiskOps.run(.unmount, bsd: borrowed.id) { leftMounted.append("\(borrowed.name) (\(e))") }
             refresh()
         }
+        if !leftMounted.isEmpty { failure = (failure ?? "\(label): tested.") + stuck() }
         return failure
     }
 
