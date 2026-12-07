@@ -270,9 +270,9 @@
       <a href="#get">Get it</a>
     </div>
     <a class="cta" href="https://github.com/JoeMatt/DriveManager">GitHub</a>
-    <button class="burger" aria-label="Menu" aria-expanded="false"></button>
+    <button class="burger" aria-label="Menu" aria-controls="mobile-menu" aria-expanded="false"></button>
   </nav>
-  <div class="overlay">
+  <div class="overlay" id="mobile-menu" inert>
     <a href="#views">Views</a>
     <a href="#does">What it does</a>
     <a href="#copy">Copy</a>
@@ -484,7 +484,18 @@
 <script>
   const header = document.querySelector('header');
   const burger = document.querySelector('.burger');
-  const setOpen = open => { header.classList.toggle('open', open); burger.setAttribute('aria-expanded', open); };
+  const overlay = document.getElementById('mobile-menu');
+  const setOpen = open => {
+    overlay.inert = !open;
+    header.classList.toggle('open', open);
+    burger.setAttribute('aria-expanded', open);
+  };
+  header.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !overlay.inert) {
+      setOpen(false);
+      burger.focus();
+    }
+  });
   burger.addEventListener('click', () => setOpen(!header.classList.contains('open')));
   document.querySelectorAll('.overlay a').forEach(a => a.addEventListener('click', () => setOpen(false)));
 
