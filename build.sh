@@ -17,7 +17,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Drive Manager</string>
-<key>CFBundleIdentifier</key><string>local.drivemanager</string>
+<key>CFBundleIdentifier</key><string>com.joemattiello.DriveManager</string>
 <key>CFBundleExecutable</key><string>DriveManager</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$VERSION</string>
