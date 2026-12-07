@@ -222,37 +222,6 @@ private struct WallCard: View {
 
 // MARK: Detail panel
 
-struct TagLine: View {
-    @EnvironmentObject var store: Store
-    var device: Device
-    var body: some View {
-        let tags = (store.note(device).tags ?? []) + device.volumes.flatMap { store.volumeTags($0) }
-        HStack(spacing: 4) {
-            if let b = store.busy[device.id] { Text(b).foregroundStyle(Palette.warn) }
-            ForEach(Array(Set(tags)).sorted(), id: \.self) { t in
-                Text("#" + t).padding(.horizontal, 4).background(Palette.line, in: RoundedRectangle(cornerRadius: 3))
-            }
-        }.font(.system(size: 10, design: .monospaced)).foregroundStyle(Palette.blue).lineLimit(1)
-    }
-}
-
-/// A comma-separated tag editor that saves when you press Return or leave the field.
-struct TagField: View {
-    var prompt: String
-    var tags: [String]
-    var save: ([String]) -> Void
-    @State private var text = ""
-    @FocusState private var focused: Bool
-    var body: some View {
-        TextField(prompt, text: $text).textFieldStyle(.roundedBorder).font(.system(size: 11, design: .monospaced))
-            .focused($focused)
-            .onAppear { text = tags.joined(separator: ", ") }
-            .onChange(of: tags) { _, new in if !focused { text = new.joined(separator: ", ") } }
-            .onSubmit { save(parseTags(text)) }
-            .onChange(of: focused) { _, f in if !f { save(parseTags(text)) } }
-    }
-}
-
 struct DetailPanel: View {
     @EnvironmentObject var store: Store
     @State private var confirmSpeed = false
@@ -269,7 +238,7 @@ struct DetailPanel: View {
                 }
                 TextField("What it's for", text: Binding(get: { note.text }, set: { v in store.setNote(device.id) { $0.text = v } }), axis: .vertical)
                     .textFieldStyle(.roundedBorder)
-                TagField(prompt: "Tags, comma separated (music, backup, games…)", tags: note.tags ?? []) { t in store.setNote(device.id) { $0.tags = t.isEmpty ? nil : t } }
+                TagEditor(prompt: "Add a tag (music, backup, games…)", tags: note.tags ?? []) { t in store.setNote(device.id) { $0.tags = t.isEmpty ? nil : t } }
                 if device.connected {
                     HStack {
                         Button("Speed test") { confirmSpeed = true }.disabled(store.speedTestBlock(device) != nil || store.busy[device.id] != nil).help(store.speedTestBlock(device) ?? "Writes a 2 GB test file, reads it back and removes it")
@@ -336,8 +305,8 @@ struct DetailPanel: View {
                             Text("\(fmtBytes(v.used)) of \(fmtBytes(v.size)) · \(v.id) on \(v.disk)" + (v.container.map { " · container \($0)" } ?? "")).foregroundStyle(Palette.dim)
                             Text(v.mount ?? "not mounted").foregroundStyle(Palette.dim)
                             if !v.roles.isEmpty { Text("role: " + v.roles.joined(separator: ", ")).foregroundStyle(Palette.warn) }
-                            HStack {
-                                TagField(prompt: "Tags for this volume", tags: store.volumeTags(v)) { store.setVolumeTags(v, $0) }
+                            HStack(alignment: .top) {
+                                TagEditor(prompt: "Tag this volume", tags: store.volumeTags(v)) { store.setVolumeTags(v, $0) }
                                 if device.connected && v.mount != "/" && v.mount != "/System/Volumes/Data" {
                                     Button(store.busy[v.busyKey] ?? (v.mount == nil ? "Mount" : "Unmount")) { store.mount(v, v.mount == nil) }.controlSize(.small).disabled(store.busy[v.busyKey] != nil)
                                 }

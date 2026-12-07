@@ -71,6 +71,16 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Every tag in use on this Mac and the paired ones, for completing what is typed.
+    var knownTags: [String] {
+        var all = Set(file.notes.values.flatMap { $0.tags ?? [] }).union((file.volumeTags ?? [:]).values.joined())
+        for g in remote {
+            all.formUnion(g.inventory.notes.values.flatMap { $0.tags ?? [] })
+            all.formUnion(g.inventory.volumeTags.values.joined())
+        }
+        return all.sorted()
+    }
+
     func volumeTags(_ v: Volume) -> [String] {
         if let m = v.machine { return group(m)?.inventory.volumeTags[v.key] ?? [] }
         return file.volumeTags?[v.key] ?? []

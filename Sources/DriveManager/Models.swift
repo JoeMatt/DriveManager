@@ -150,7 +150,22 @@ struct NotesFile: Codable {
 }
 
 func parseTags(_ s: String) -> [String] {
-    s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+    s.split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# ").union(.whitespacesAndNewlines)).lowercased() }.filter { !$0.isEmpty }
+}
+
+/// `tags` with what was typed added at the end. A tag is kept once, in the place it first had.
+func addingTags(_ typed: String, to tags: [String]) -> [String] {
+    var out = tags
+    for t in parseTags(typed) where !out.contains(t) { out.append(t) }
+    return out
+}
+
+/// Tags to offer while typing: ones that start with the text first, then ones that contain it.
+func tagSuggestions(for typed: String, known: [String], excluding: [String], limit: Int = 8) -> [String] {
+    let q = parseTags(typed).last ?? ""
+    let pool = Set(known).subtracting(excluding).sorted()
+    guard !q.isEmpty else { return Array(pool.prefix(limit)) }
+    return Array((pool.filter { $0.hasPrefix(q) } + pool.filter { !$0.hasPrefix(q) && $0.contains(q) }).prefix(limit))
 }
 
 func fmtBytes(_ b: Int64?) -> String {
