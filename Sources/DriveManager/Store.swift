@@ -1,5 +1,6 @@
 import Foundation
 import DiskArbitration
+import IOKit
 import SwiftUI
 
 /// First-run guesses for nicknames and roles, matched on model or volume names. Edit them in the app.
@@ -383,7 +384,14 @@ final class Store: ObservableObject {
             let label = { (ids: Set<String>) in ids.compactMap { id in (live + offline).first { $0.id == id } }.map(self.name).joined(separator: ", ") }
             if !gone.isEmpty { banner = "Unplugged: \(label(gone))" } else if !came.isEmpty { banner = "Plugged in: \(label(came))" }
         }
-        inventory = Inventory(devices: live + offline, scannedAt: Date(), dongles: Dongle.scan())
+        let dongles = Dongle.scan()
+        if !loading && UserDefaults.standard.bool(forKey: "openKeyApps") {
+            // A key that was not there a moment ago: open its maker's app, once per maker.
+            let had = Set(inventory.dongles.map(\.id))
+            var opened = Set<String>()
+            for d in dongles where !had.contains(d.id) && opened.insert(d.name).inserted { d.openApp() }
+        }
+        inventory = Inventory(devices: live + offline, scannedAt: Date(), dongles: dongles)
         if DriveLog.record(live, name: name, into: &driveLog) { DriveLog.save(driveLog) }
         if loading { unmountAtStartUp(live) }
         loading = false
@@ -403,5 +411,19 @@ final class Store: ObservableObject {
         DARegisterDiskDisappearedCallback(s, nil, cb, ctx)
         DARegisterDiskMountApprovalCallback(s, nil, mountApprovalCallback, ctx)
         DASessionSetDispatchQueue(s, .main)
+
+        // Licence keys are not disks, so DiskArbitration says nothing when one is plugged in.
+        guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        IONotificationPortSetDispatchQueue(port, .main)
+        let usb: IOServiceMatchingCallback = { ctx, found in
+            while case let e = IOIteratorNext(found), e != 0 { IOObjectRelease(e) }   // emptying it arms the next notice
+            guard let ctx else { return }
+            let store = Unmanaged<Store>.fromOpaque(ctx).takeUnretainedValue()
+            Task { @MainActor in store.refreshSoon() }
+        }
+        for event in [kIOFirstMatchNotification, kIOTerminatedNotification] {
+            var found: io_iterator_t = 0
+            if IOServiceAddMatchingNotification(port, event, IOServiceMatching("IOUSBHostDevice"), usb, ctx, &found) == KERN_SUCCESS { usb(ctx, found) }
+        }
     }
 }

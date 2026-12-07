@@ -80,13 +80,14 @@ struct DriveManagerApp: App {
     private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
     @NSApplicationDelegateAdaptor(DriveManagerAppDelegate.self) private var appDelegate
     @AppStorage("showMenuBarMonitor") private var showMenuBarMonitor = true
+    @AppStorage("openKeyApps") private var openKeyApps = true
     @StateObject private var store: Store
     @StateObject private var remote: RemoteCoordinator
     init() {
         let store = Store()
         _store = StateObject(wrappedValue: store)
         _remote = StateObject(wrappedValue: RemoteCoordinator(store: store))
-        UserDefaults.standard.register(defaults: ["showMenuBarMonitor": true])
+        UserDefaults.standard.register(defaults: ["showMenuBarMonitor": true, "openKeyApps": true])
         NSApplication.shared.setActivationPolicy(.regular)
     }
     var body: some Scene {
@@ -105,6 +106,9 @@ struct DriveManagerApp: App {
                 Form {
                     Toggle("Keep Drive Manager in the menu bar", isOn: $showMenuBarMonitor)
                     Text("Close the main window and continue monitoring drives from the menu bar.")
+                        .foregroundStyle(.secondary)
+                    Toggle("Open a licence key's app when the key is plugged in", isOn: $openKeyApps)
+                    Text("iLok License Manager, eLicenser Control Center and CodeMeter Control Center, when installed. Keys already plugged in when Drive Manager starts do not open anything.")
                         .foregroundStyle(.secondary)
                 }
                 .padding(24)
