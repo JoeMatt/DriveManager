@@ -1,7 +1,7 @@
 # Drive Manager
 
-[![Build](https://github.com/JoeMatt/DriveManager/workflows/Build/badge.svg)](https://github.com/JoeMatt/DriveManager/blob/main/.github/workflows/build.yml)
-[![Release](https://github.com/JoeMatt/DriveManager/workflows/Release/badge.svg)](https://github.com/JoeMatt/DriveManager/blob/main/.github/workflows/release.yml)
+[![Build](https://github.com/JoeMatt/DriveManager/actions/workflows/build.yml/badge.svg)](https://github.com/JoeMatt/DriveManager/actions/workflows/build.yml)
+[![Release](https://github.com/JoeMatt/DriveManager/actions/workflows/release.yml/badge.svg)](https://github.com/JoeMatt/DriveManager/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/JoeMatt/DriveManager?label=release)](https://github.com/JoeMatt/DriveManager/releases/latest)
 [![Discussions](https://img.shields.io/badge/GitHub-Discussions-57606a?logo=github)](https://github.com/JoeMatt/DriveManager/discussions)
 
