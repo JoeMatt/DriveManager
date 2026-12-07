@@ -8,7 +8,7 @@ struct RackView: View {
     @EnvironmentObject var store: Store
     var lens: Lens
     var body: some View {
-        ScrollView {
+        ZoomScroll("rack") {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(buildTree(store.visible)) { port in
                     Text("▸ " + port.title.uppercased() + (fmtLink(port.linkBps).map { " · \($0)" } ?? ""))
@@ -86,7 +86,7 @@ struct WiringView: View {
     @EnvironmentObject var store: Store
     var lens: Lens
     var body: some View {
-        ScrollView([.horizontal, .vertical]) {
+        ZoomScroll("wiring", [.horizontal, .vertical]) {
             HStack(alignment: .center, spacing: 0) {
                 VStack(spacing: 2) {
                     Text(Host.current().localizedName ?? "This Mac").font(.system(size: 15, weight: .heavy, design: .monospaced))
@@ -167,7 +167,7 @@ struct WallView: View {
     var body: some View {
         let groups = Dictionary(grouping: store.visible) { lens.bucket($0, store.note($0)) }
         let keys = groups.keys.sorted { $0.order < $1.order }
-        ScrollView([.horizontal, .vertical]) {
+        ZoomScroll("wall", [.horizontal, .vertical]) {
             HStack(alignment: .top, spacing: 14) {
                 ForEach(keys, id: \.self) { k in
                     VStack(alignment: .leading, spacing: 12) {

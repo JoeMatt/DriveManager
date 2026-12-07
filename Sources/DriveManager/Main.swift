@@ -92,7 +92,7 @@ struct DriveManagerApp: App {
     }
     var body: some Scene {
         Window("Drive Manager", id: driveManagerWindowID) {
-            ContentView().environmentObject(store).preferredColorScheme(.dark).frame(minWidth: 1000, minHeight: 640)
+            ContentView().environmentObject(store).preferredColorScheme(.dark).frame(minWidth: 760, minHeight: 480)
         }
 
         .commands {
@@ -100,6 +100,13 @@ struct DriveManagerApp: App {
                 Button("Check for Updates…") { updater.checkForUpdates(nil) }
             }
         }
+
+        Window("Drive Details", id: detailWindowID) {
+            DetailHost().environmentObject(store).preferredColorScheme(.dark)
+                .frame(minWidth: 320, minHeight: 400).background(FloatingWindow())
+        }
+        .defaultSize(width: 380, height: 720)
+        .windowResizability(.contentMinSize)
 
         Settings {
             TabView {
@@ -137,40 +144,26 @@ struct ContentView: View {
     @AppStorage("layout") private var layout = Layout.rack
     @AppStorage("lens") private var lens = Lens.role
     @AppStorage("showDiskImages") private var showDiskImages = false
+    @AppStorage("detailPlacement") private var placement = DetailPlacement.right
+    @Environment(\.openWindow) private var openWindow
     @State private var confirmTestAll = false
 
     var body: some View {
-        let selected = store.allDevices.first { $0.id == store.selection }
-        VStack(spacing: 0) {
-            if let b = store.banner {
-                Text(b).font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(.black)
-                    .frame(maxWidth: .infinity).padding(8).background(Palette.warn)
-                    .onTapGesture { store.banner = nil }
-                    .task(id: b) { try? await Task.sleep(for: .seconds(12)); store.banner = nil }
+        // Details belong to the views that show drives; the Drives log and Copy tabs get the full width.
+        let showDetail = store.selection != nil && [Layout.rack, .wiring, .wall].contains(layout)
+        HStack(spacing: 0) {
+            if showDetail && placement == .left {
+                DetailHost().frame(width: 360)
+                Divider()
             }
-            ForEach(store.remote.filter { $0.status != nil && ["all", $0.id].contains(store.machineFilter) }) { group in
-                Text("\(group.name): \(group.status ?? "")").font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.dim)
-                    .frame(maxWidth: .infinity).padding(6).background(Palette.panel2)
-            }
-            Group {
-                if store.loading { ProgressView("Reading drives…").frame(maxWidth: .infinity, maxHeight: .infinity) } else {
-                    switch layout {
-                    case .rack: RackView(lens: lens)
-                    case .wiring: WiringView(lens: lens)
-                    case .wall: WallView(lens: lens)
-                    case .drives: DriveLogView()
-                    case .copy: CopyView()
-                    }
-                }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Palette.bg)
-            if !store.inventory.dongles.isEmpty && layout != .copy && layout != .drives { DongleStrip(dongles: store.inventory.dongles) }
+            content
         }
-        .inspector(isPresented: Binding(get: { selected != nil }, set: { if !$0 { store.selection = nil } })) {
-            if store.picked.count > 1 {
-                BulkPanel(devices: store.pickedDevices).inspectorColumnWidth(min: 300, ideal: 360, max: 480)
-            } else if let d = selected {
-                DetailPanel(device: d).id(d.id).inspectorColumnWidth(min: 300, ideal: 360, max: 480)
-            }
+        .inspector(isPresented: Binding(get: { showDetail && placement == .right }, set: { if !$0 && showDetail && placement == .right { store.selection = nil } })) {
+            DetailHost().inspectorColumnWidth(min: 300, ideal: 360, max: 480)
+        }
+        .onChange(of: store.selection) { _, now in if now != nil && placement == .window { openWindow(id: detailWindowID) } }
+        .onChange(of: placement) { _, now in
+            if now != .window { dismissWindow(id: detailWindowID) } else if store.selection != nil { openWindow(id: detailWindowID) }
         }
         .searchable(text: $store.search, prompt: "Name, tag or volume")
         .alert("Drive Manager", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) { Button("OK") {} } message: { Text(store.message ?? "") }
@@ -232,4 +225,32 @@ struct ContentView: View {
             }
         }
     }
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            if let b = store.banner {
+                Text(b).font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(.black)
+                    .frame(maxWidth: .infinity).padding(8).background(Palette.warn)
+                    .onTapGesture { store.banner = nil }
+                    .task(id: b) { try? await Task.sleep(for: .seconds(12)); store.banner = nil }
+            }
+            ForEach(store.remote.filter { $0.status != nil && ["all", $0.id].contains(store.machineFilter) }) { group in
+                Text("\(group.name): \(group.status ?? "")").font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.dim)
+                    .frame(maxWidth: .infinity).padding(6).background(Palette.panel2)
+            }
+            Group {
+                if store.loading { ProgressView("Reading drives…").frame(maxWidth: .infinity, maxHeight: .infinity) } else {
+                    switch layout {
+                    case .rack: RackView(lens: lens)
+                    case .wiring: WiringView(lens: lens)
+                    case .wall: WallView(lens: lens)
+                    case .drives: DriveLogView()
+                    case .copy: CopyView()
+                    }
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Palette.bg)
+            if !store.inventory.dongles.isEmpty && layout != .copy && layout != .drives { DongleStrip(dongles: store.inventory.dongles) }
+        }
+    }
+
 }
