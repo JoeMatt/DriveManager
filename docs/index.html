@@ -387,6 +387,11 @@
           <p>Each SATA drive that sits in a USB dock is logged from its SMART data: model, firmware, size, powered-on time, remapped, pending and uncorrectable sectors, cable errors, a GOOD, WATCH or FAILING grade and an SMR flag. Add the sticker label, a decision and notes, then export the lot as Markdown. This part needs <a href="https://joemattiello.dev/usbsmart/">USBSmart</a>.</p>
         </div></div>
         <div class="shell reveal" style="--d:.08s"><div class="core">
+          <span class="state warn"><i></i>New, untested</span>
+          <h3>Drives on another Mac</h3>
+          <p>Pair two Macs with a code and the drives plugged into the other one appear next to this Mac's, with a menu to show all Macs, this Mac or one. Mount, eject, speed test and notes work there too, and the Mac with the drive does the checking. Off until you turn it on.</p>
+        </div></div>
+        <div class="shell reveal" style="--d:.08s"><div class="core">
           <span class="state info"><i></i>Command line</span>
           <h3>The same data as JSON</h3>
           <p><code>DriveManager --dump</code> prints the scanned inventory. <code>--drivelog</code> prints the report for what is docked now.</p>
