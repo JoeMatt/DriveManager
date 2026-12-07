@@ -53,19 +53,30 @@ final class Store: ObservableObject {
     @Published var jobs: [CopyJob] = []
     @Published var busy: [String: String] = [:]     // device or volume id -> what is running on it
     @Published var message: String?                 // result of the last action, shown as an alert
+    /// Drives on paired Macs (Remote.swift), and which Macs to show: "all", "local" or a Mac's id.
+    @Published var remote: [RemoteGroup] = []
+    @Published var machineFilter = "all"
+    /// Sends a request to a paired Mac. Set by RemoteCoordinator.
+    var remoteRequest: ((_ machine: String, _ method: String, _ body: Data) async throws -> Data)?
+    var remoteRefresh: (() -> Void)?
 
     /// Devices matching the search box (name, model, tag, volume name).
     var visible: [Device] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return inventory.devices }
-        return inventory.devices.filter { d in
+        let pool = machineFilter == "local" ? inventory.devices : machineFilter == "all" ? allDevices : (remote.first { $0.id == machineFilter }?.devices ?? [])
+        guard !q.isEmpty else { return pool }
+        return pool.filter { d in
             ([name(d), d.model, d.vendor, note(d).text] + (note(d).tags ?? []) + d.volumes.flatMap { [$0.name, $0.fs] + volumeTags($0) })
                 .contains { $0.lowercased().contains(q) }
         }
     }
 
-    func volumeTags(_ v: Volume) -> [String] { file.volumeTags?[v.key] ?? [] }
+    func volumeTags(_ v: Volume) -> [String] {
+        if let m = v.machine { return group(m)?.inventory.volumeTags[v.key] ?? [] }
+        return file.volumeTags?[v.key] ?? []
+    }
     func setVolumeTags(_ v: Volume, _ tags: [String]) {
+        if v.machine != nil { remoteSetVolumeTags(v, tags); return }
         var all = file.volumeTags ?? [:]
         all[v.key] = tags.isEmpty ? nil : tags
         file.volumeTags = all
@@ -85,6 +96,7 @@ final class Store: ObservableObject {
     }
 
     func mount(_ v: Volume, _ on: Bool) {
+        if v.machine != nil { remoteMount(v, on); return }
         busy[v.id] = on ? "Mounting" : "Unmounting"
         Task {
             let e = await DiskOps.run(on ? .mount : .unmount, bsd: v.id)
@@ -95,6 +107,7 @@ final class Store: ObservableObject {
     }
 
     func eject(_ d: Device) {
+        if d.machine != nil { remoteEject(d); return }
         busy[d.id] = "Ejecting"
         Task {
             let e = await DiskOps.eject(disks: d.disks)
@@ -106,6 +119,7 @@ final class Store: ObservableObject {
 
     /// Why a speed test must not run on this drive, or nil.
     func speedTestBlock(_ d: Device) -> String? {
+        if let m = d.machine { return remoteSpeedTestBlock(d, m) }
         if !d.connected { return "Not plugged in." }
         if !d.alerts.isEmpty || d.bays.contains(where: { !$0.ok }) || note(d).role == .retire || (d.smart ?? []).contains(where: { $0.verdict == "failed" }) { return "This drive is flagged as failing; not testing it." }
         if speedTestVolume(d) == nil { return "No mounted, writable volume with 6 GB free." }
@@ -123,11 +137,12 @@ final class Store: ObservableObject {
     }
 
     func speedTest(_ d: Device) {
+        if d.machine != nil { remoteSpeedTest(d); return }
         Task { if let e = await runSpeedTest(d) { message = e } }
     }
 
     /// Runs one test and stores the result. Returns an error text, or nil.
-    private func runSpeedTest(_ d: Device) async -> String? {
+    func runSpeedTest(_ d: Device) async -> String? {
         guard speedTestBlock(d) == nil, busy[d.id] == nil, let dir = speedTestVolume(d) else { return nil }
         let id = d.id, label = name(d)
         busy[id] = "Speed test starting"
@@ -147,16 +162,20 @@ final class Store: ObservableObject {
 
     @Published var driveLog = DriveLog.load()
     func setDrive(_ id: String, _ change: (inout DriveRecord) -> Void) {
-        guard var r = driveLog[id] else { return }
+        guard var r = driveLog[id] else { remoteSetDrive(id, change); return }
         change(&r); driveLog[id] = r; DriveLog.save(driveLog)
     }
-    func forgetDrive(_ id: String) { driveLog[id] = nil; DriveLog.save(driveLog) }
+    func forgetDrive(_ id: String) {
+        guard driveLog[id] != nil else { remoteForgetDrive(id); return }
+        driveLog[id] = nil; DriveLog.save(driveLog)
+    }
 
     /// The BSD name a logged drive has right now, when it is in a dock.
     func bsd(ofDrive id: String) -> String? {
-        inventory.devices.filter(\.connected).flatMap { $0.smart ?? [] }.first { $0.driveId == id }?.disk
+        allDevices.filter(\.connected).flatMap { $0.smart ?? [] }.first { $0.driveId == id }?.disk
     }
     func selfTest(drive id: String, kind: String) {
+        if localDisk(ofDrive: id) == nil, let machine = remoteDock(id) { remoteSelfTest(id, kind, on: machine); return }
         guard let disk = bsd(ofDrive: id) else { message = "That drive is not in a dock now."; return }
         busy[id] = "Self-test"
         Task.detached {
@@ -222,10 +241,14 @@ final class Store: ObservableObject {
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in Task { @MainActor in self?.refresh() } }
     }
 
-    func note(_ d: Device) -> Note { file.notes[d.id] ?? Note() }
+    func note(_ d: Device) -> Note {
+        if let m = d.machine { return group(m)?.inventory.notes[d.origin ?? ""] ?? Note() }
+        return file.notes[d.id] ?? Note()
+    }
     func name(_ d: Device) -> String { let n = note(d).nickname; return n.isEmpty ? d.model : n }
 
     func setNote(_ id: String, _ change: (inout Note) -> Void) {
+        if let d = remoteDevice(id) { remoteSetNote(d, change); return }
         var n = file.notes[id] ?? Note()
         change(&n)
         file.notes[id] = n
@@ -233,6 +256,7 @@ final class Store: ObservableObject {
     }
 
     func forget(_ id: String) {
+        if let d = remoteDevice(id) { remoteForget(d); return }
         file.lastSeen[id] = nil; file.notes[id] = nil
         inventory.devices.removeAll { $0.id == id }
         if selection == id { selection = nil }

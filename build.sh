@@ -24,6 +24,8 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSBonjourServices</key><array><string>_drivelink._tcp</string></array>
+<key>NSLocalNetworkUsageDescription</key><string>Drive Manager finds other Macs you have paired so it can show and manage their drives.</string>
 </dict></plist>
 P
 if [[ "$SIGN_IDENTITY" == "-" ]]; then
