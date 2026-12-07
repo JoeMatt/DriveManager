@@ -25,6 +25,10 @@ Sources are only ever opened read-only and nothing is deleted. Each file is read
 
 Needs Xcode's Swift toolchain. `DriveManager --dump` prints the scanned inventory as JSON.
 
+## Releases
+
+Prebuilt downloads for Apple silicon are on the Releases page. Pushing a tag `vX.Y.Z` (or running the Release workflow with a version) tests, builds, signs with Developer ID, notarizes and publishes a DMG, a ZIP and `SHA256SUMS.txt`. The signing secrets are listed at the top of `.github/workflows/release.yml`; without them the release is signed ad hoc. `VERSION=1.2.3 scripts/package.sh` does the same packaging locally.
+
 ## Layout
 
 - `Sources/DriveManager/HardwareScanner.swift`, `VolumeScanner.swift`, `Drobo.swift`: data sources.

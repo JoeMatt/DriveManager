@@ -1,0 +1,135 @@
+name: Release
+
+# Pushing a tag vX.Y.Z (or running this by hand with a version) tests, builds and publishes a
+# GitHub release with a DMG, a ZIP and SHA256SUMS.txt for Apple silicon.
+#
+# With these secrets, the same names drobo-driverkit and usbsmart use, the app and DMG are
+# signed with Developer ID and notarized by Apple:
+#   DEVELOPER_ID_P12_BASE64, DEVELOPER_ID_P12_PASSWORD
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64
+# Optional variable RELEASE_IDENTITY (certificate SHA-1); otherwise the Developer ID Application
+# certificate in the P12 is used. Drive Manager has no driver, so no provisioning profiles.
+# With none of the secrets set the release still ships, signed ad hoc, and its notes say so.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release from this branch (x.y.z, without v). The tag is created.
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#v}"; else version="$INPUT_VERSION"; fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected x.y.z, got '$version'" >&2; exit 1; }
+          existing="$(git rev-list -n1 "refs/tags/v$version" 2>/dev/null || true)"
+          if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
+            echo "Tag v$version already points to a different commit" >&2; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: swift test
+
+      - name: Prepare signing keychain
+        env:
+          P12: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          ASC_KEY: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          RELEASE_IDENTITY: ${{ vars.RELEASE_IDENTITY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [ -z "$P12$P12_PASSWORD$ASC_KEY$ASC_KEY_ID$ASC_ISSUER_ID" ]; then
+            echo "::warning::No signing secrets are set. This release is signed ad hoc and not notarized."
+            exit 0
+          fi
+          for name in P12 P12_PASSWORD ASC_KEY ASC_KEY_ID ASC_ISSUER_ID; do
+            [ -n "${!name}" ] || { echo "Missing release secret behind $name" >&2; exit 1; }
+          done
+          printf '%s' "$P12" | tr -d '[:space:]' | base64 -D > "$RUNNER_TEMP/release-cert.p12"
+          printf '%s' "$ASC_KEY" | tr -d '[:space:]' | base64 -D > "$RUNNER_TEMP/AuthKey.p8"
+          KEYCHAIN="$RUNNER_TEMP/release-signing.keychain-db"
+          PASSWORD="$(uuidgen)"
+          security create-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/release-cert.p12" -P "$P12_PASSWORD" -t cert -f pkcs12 -k "$KEYCHAIN" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN"
+          rm "$RUNNER_TEMP/release-cert.p12"
+          identity="$RELEASE_IDENTITY"
+          if [ -z "$identity" ]; then
+            identity="$(security find-identity -v -p codesigning "$KEYCHAIN" | awk '/Developer ID Application/ {print $2; exit}')"
+          fi
+          [ -n "$identity" ] || { echo "No Developer ID Application certificate in the P12" >&2; exit 1; }
+          {
+            echo "SIGN_IDENTITY=$identity"
+            echo "NOTARY_KEY=$RUNNER_TEMP/AuthKey.p8"
+            echo "NOTARY_KEY_ID=$ASC_KEY_ID"
+            echo "NOTARY_ISSUER=$ASC_ISSUER_ID"
+          } >> "$GITHUB_ENV"
+
+      - name: Build, sign, notarize and package
+        run: scripts/package.sh
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/notes.md"
+          {
+            echo "## Installing"
+            echo
+            echo "Download \`DriveManager-$VERSION-arm64.dmg\`, open it and drag Drive Manager into Applications. Apple silicon, macOS 14 or later."
+            echo
+            if [ -n "${SIGN_IDENTITY:-}" ]; then
+              echo "The app and DMG are signed with Developer ID and notarized by Apple. Use \`SHA256SUMS.txt\` to verify the downloads."
+            else
+              echo "This build is not signed with Developer ID or notarized. On first launch, right-click the app and choose Open, or allow it under Privacy & Security in System Settings."
+            fi
+          } > "$notes"
+          files=(build/release/DriveManager-*.dmg build/release/DriveManager-*.zip build/release/SHA256SUMS.txt)
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" "${files[@]}" --clobber
+          else
+            gh release create "v$VERSION" "${files[@]}" --target "$GITHUB_SHA" \
+              --title "Drive Manager $VERSION" --generate-notes --notes-file "$notes"
+          fi
+
+      - name: Save release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DriveManager-${{ env.VERSION }}-arm64
+          path: build/release/
+          if-no-files-found: error
+
+      - name: Remove temporary credentials
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/release-cert.p12" "$RUNNER_TEMP/AuthKey.p8"
