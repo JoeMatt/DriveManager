@@ -1,3 +1,4 @@
+import Sparkle
 import AppKit
 import DriveLink
 import SwiftUI
@@ -76,6 +77,7 @@ final class DriveManagerAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 struct DriveManagerApp: App {
+    private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
     @NSApplicationDelegateAdaptor(DriveManagerAppDelegate.self) private var appDelegate
     @AppStorage("showMenuBarMonitor") private var showMenuBarMonitor = true
     @StateObject private var store: Store
@@ -90,6 +92,12 @@ struct DriveManagerApp: App {
     var body: some Scene {
         Window("Drive Manager", id: driveManagerWindowID) {
             ContentView().environmentObject(store).preferredColorScheme(.dark).frame(minWidth: 1000, minHeight: 640)
+        }
+
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updater.checkForUpdates(nil) }
+            }
         }
 
         Settings {
