@@ -2,6 +2,8 @@
 
 A read-only macOS dashboard for the Mac Studio: which physical drive is on which port and hub, what volumes it holds, how fast and how full it is, and what it's for.
 
+[Project page](https://joemattiello.dev/DriveManager/) · [Download for Mac](https://github.com/JoeMatt/DriveManager/releases/latest)
+
 - Three views of the same data: Rack, Wiring, Wall.
 - "Colour by" lenses: role, speed, free space, filesystem, connection.
 - Live: updates when a drive is plugged in or unplugged, and names it by nickname.
@@ -46,6 +48,10 @@ with the other apps that use [DriveLink](https://github.com/JoeMatt/drivelink).
 
 Needs Xcode's Swift toolchain. `DriveManager --dump` prints the scanned inventory as JSON.
 
+## Releases
+
+Prebuilt downloads for Apple silicon are on the Releases page. Pushing a tag `vX.Y.Z` (or running the Release workflow with a version) tests, builds, signs with Developer ID, notarizes and publishes a DMG, a ZIP and `SHA256SUMS.txt`. The signing secrets are listed at the top of `.github/workflows/release.yml`; without them the release is signed ad hoc. `VERSION=1.2.3 scripts/package.sh` does the same packaging locally.
+
 ## Layout
 
 - `Sources/DriveManager/HardwareScanner.swift`, `VolumeScanner.swift`, `Drobo.swift`: data sources.
@@ -54,6 +60,7 @@ Needs Xcode's Swift toolchain. `DriveManager --dump` prints the scanned inventor
 - `Remote.swift`: drives on paired Macs, and serving this Mac's to them.
 - `Lens.swift`, `Views.swift`, `CopyView.swift`, `Components.swift`: the UI.
 - `docs/prototypes.html`: the original static mockups.
+- `docs/index.html`, `docs/images/`: the project page, served by GitHub Pages.
 
 ## Drives tab (drive log)
 
@@ -62,3 +69,13 @@ size, powered-on time, remapped / pending / uncorrectable sectors, cable errors,
 and an SMR flag. Add a sticker label, a decision and notes; **Export report…** writes it all as Markdown.
 The log lives in `~/Library/Application Support/DriveManager/drives.json`. `DriveManager --drivelog` prints the
 report for what is docked now. Short and long self-tests start from a drive's sheet and need `usbsmart` 0.5.0 or later.
+
+## Storage management suite
+
+Three Mac storage tools that work together. Each one works alone. Installed together, Drive Manager shows SMART health from USBSmart and bay, alert and history data from Drobo DriverKit.
+
+| Tool | What it does | Links |
+| --- | --- | --- |
+| **Drive Manager** | Every drive, the port and hub it is on, its volumes, speed and free space. Verified copies between drives. | [Project page](https://joemattiello.dev/DriveManager/) · [Source](https://github.com/JoeMatt/DriveManager) |
+| **USBSmart** | SMART health, temperature and wear for SATA drives in USB docks on Apple silicon. | [Project page](https://joemattiello.dev/usbsmart/) · [Source](https://github.com/JoeMatt/usbsmart) |
+| **Drobo DriverKit** | DriverKit driver and dashboard for the Drobo 8D Thunderbolt array on Apple silicon. | [Project page](https://joemattiello.dev/drobo-driverkit/) · [Source](https://github.com/JoeMatt/drobo-driverkit) |
