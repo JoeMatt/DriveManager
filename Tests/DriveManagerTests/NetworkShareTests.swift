@@ -12,7 +12,12 @@ final class NetworkShareTests: XCTestCase {
     }
 
     func testOneShareHasOneKeyHoweverItIsSpelled() {
-        XCTAssertEqual(NetworkShares.key("SMB://joe@Studio.lan/Media/"), "smb://studio.lan/media")
-        XCTAssertEqual(NetworkShares.key("smb://studio.lan/Media"), NetworkShares.key("smb://guest@STUDIO.LAN/media"))
+        XCTAssertEqual(NetworkShares.key("SMB://joe@Studio.lan/Media/"), "smb://studio.lan/Media")
+        XCTAssertEqual(NetworkShares.key("smb://studio.lan/Media"), NetworkShares.key("smb://guest@STUDIO.LAN/Media"))
+    }
+
+    func testExportsThatDifferByCaseOrPortAreDifferentShares() {
+        XCTAssertNotEqual(NetworkShares.key("nfs://nas/exports/Media"), NetworkShares.key("nfs://nas/exports/media"))
+        XCTAssertNotEqual(NetworkShares.key("smb://nas/Media"), NetworkShares.key("smb://nas:4450/Media"))
     }
 }

@@ -72,12 +72,13 @@ enum NetworkShares {
         return c.url
     }
 
-    /// One spelling per share: lowercase scheme and server, no user name, no trailing slash.
+    /// One spelling per share: lowercase scheme and server, no user name, no trailing slash. The
+    /// path keeps its case (NFS exports differ by it) and a port that was typed is kept.
     static func key(_ address: String) -> String {
         guard let c = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)), let host = c.host else { return address.lowercased() }
         var path = c.path
         while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
-        return "\((c.scheme ?? "").lowercased())://\(host.lowercased())\(path.lowercased())"
+        return "\((c.scheme ?? "").lowercased())://\(host.lowercased())\(c.port.map { ":\($0)" } ?? "")\(path)"
     }
 
     /// Mounted network volumes: share key to where it is mounted.
