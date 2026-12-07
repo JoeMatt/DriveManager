@@ -5,8 +5,8 @@ let package = Package(
     platforms: [.macOS(.v14)],
     dependencies: [
         // Discovery, pairing and the encrypted channel for showing another Mac's drives.
-        // On the pull request branch until that is merged; then pin a release tag here.
-        .package(url: "https://github.com/JoeMatt/drivelink", branch: "claude/project-thread-i083a6")
+        // Pinned to a commit on master. Move it on purpose, or to a release tag once there is one.
+        .package(url: "https://github.com/JoeMatt/drivelink", revision: "cb62fbd9da473c93aec3dfe79fa3021ca16d7694")
     ],
     targets: [
         .executableTarget(name: "DriveManager", dependencies: [.product(name: "DriveLink", package: "drivelink")],

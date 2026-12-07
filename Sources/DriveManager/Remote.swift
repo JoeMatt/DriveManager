@@ -62,10 +62,13 @@ extension Store {
 
     var allDevices: [Device] { inventory.devices + remote.flatMap(\.devices) }
 
-    /// The local drive log plus drives only another Mac has logged.
+    /// The local drive log plus other Macs', one record per drive: the one seen most recently,
+    /// so a drive that moved to another Mac's dock shows that Mac's current reading.
     var allDriveLog: [DriveRecord] {
         var all = driveLog
-        for group in remote { for (id, record) in group.inventory.driveLog where all[id] == nil { all[id] = record } }
+        for group in remote {
+            for (id, record) in group.inventory.driveLog where all[id].map({ record.lastSeen > $0.lastSeen }) ?? true { all[id] = record }
+        }
         return Array(all.values)
     }
 
@@ -79,8 +82,16 @@ extension Store {
     func remoteDock(_ id: String) -> String? {
         remote.first { $0.devices.contains { $0.connected && ($0.smart ?? []).contains { $0.driveId == id } } }?.id
     }
-    /// The Mac that has a drive in its log when this one has not.
-    func driveOwner(_ id: String) -> String? { remote.first { $0.inventory.driveLog[id] != nil }?.id }
+    /// The paired Mac whose record of a drive is the one shown (see `allDriveLog`), so edits go
+    /// to the record on screen. Nil when this Mac's own record is.
+    func driveOwner(_ id: String) -> String? {
+        var newest = driveLog[id]?.lastSeen, owner: String?
+        for group in remote {
+            guard let seen = group.inventory.driveLog[id]?.lastSeen, newest.map({ seen > $0 }) ?? true else { continue }
+            newest = seen; owner = group.id
+        }
+        return owner
+    }
 
     private func change(_ machine: String, _ body: (inout RemoteGroup) -> Void) {
         guard let index = remote.firstIndex(where: { $0.id == machine }) else { return }
@@ -93,7 +104,8 @@ extension Store {
     }
 
     /// Asks the other Mac to do something. `busyKey` is cleared when it answers; `done` is shown on success.
-    func ask(_ machine: String, _ method: String, _ value: some Encodable, busyKey: String? = nil, done: String? = nil) {
+    /// With `keepBusyOnSuccess` the key is cleared only on failure: the other Mac's own busy states take over.
+    func ask(_ machine: String, _ method: String, _ value: some Encodable, busyKey: String? = nil, keepBusyOnSuccess: Bool = false, done: String? = nil) {
         guard let remoteRequest, let body = try? LinkBody.encode(value) else {
             if let busyKey { busy[busyKey] = nil }
             message = "Not connected to that Mac."
@@ -104,10 +116,11 @@ extension Store {
                 let answer = try await remoteRequest(machine, method, body)
                 let text = (try? LinkBody.decode(RemoteText.self, from: answer))?.text
                 if let shown = text ?? done { message = shown }
+                if let busyKey, !keepBusyOnSuccess { busy[busyKey] = nil }
             } catch {
                 message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                if let busyKey { busy[busyKey] = nil }
             }
-            if let busyKey { busy[busyKey] = nil }
         }
     }
 
@@ -138,7 +151,8 @@ extension Store {
         }
         // Their busy states, under keys that cannot be mistaken for this Mac's.
         guard let group = group(machine) else { return }
-        for key in group.busyKeys { busy[key] = nil }
+        // Theirs from last time, and any state set here while waiting for them to answer.
+        for key in group.busyKeys + busy.keys.filter({ $0.hasSuffix("@" + machine) }) { busy[key] = nil }
         var keys: [String] = []
         for (key, text) in theirs.busy.prefix(256) {
             let mine = theirs.driveLog[key] != nil && driveLog[key] == nil ? key : key + "@" + machine
@@ -198,7 +212,7 @@ extension Store {
         guard let machine = d.machine, let origin = d.origin, busy[d.id] == nil else { return }
         busy[d.id] = "Speed test starting"
         // The other Mac answers once the test has started; progress then comes with its busy states.
-        ask(machine, "speedTest", RemoteDeviceRef(id: origin))
+        ask(machine, "speedTest", RemoteDeviceRef(id: origin), busyKey: d.id, keepBusyOnSuccess: true)
     }
 
     func remoteForget(_ d: Device) {

@@ -162,11 +162,11 @@ final class Store: ObservableObject {
 
     @Published var driveLog = DriveLog.load()
     func setDrive(_ id: String, _ change: (inout DriveRecord) -> Void) {
-        guard var r = driveLog[id] else { remoteSetDrive(id, change); return }
+        guard driveOwner(id) == nil, var r = driveLog[id] else { remoteSetDrive(id, change); return }
         change(&r); driveLog[id] = r; DriveLog.save(driveLog)
     }
     func forgetDrive(_ id: String) {
-        guard driveLog[id] != nil else { remoteForgetDrive(id); return }
+        guard driveOwner(id) == nil, driveLog[id] != nil else { remoteForgetDrive(id); return }
         driveLog[id] = nil; DriveLog.save(driveLog)
     }
 
