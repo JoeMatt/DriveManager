@@ -198,7 +198,7 @@ struct ContentView: View {
             if showMenuBarMonitor {
                 ToolbarItem {
                     Button {
-                        DriveManagerAppDelegate.menuBarMode.chooseMenuBarIfUnset()
+                        DriveManagerAppDelegate.menuBarMode.closeToMenuBar()
                         dismissWindow(id: driveManagerWindowID)
                     } label: {
                         Label("Close to Menu Bar", systemImage: "xmark")
