@@ -71,8 +71,15 @@ enum Layout: String, CaseIterable, Identifiable { case rack = "Rack", wiring = "
 let driveManagerWindowID = "drive-manager"
 
 final class DriveManagerAppDelegate: NSObject, NSApplicationDelegate {
+    /// Closing the last window: stay in the menu bar (Dock icon optional) or quit (see MenuBarMode.swift).
+    static let menuBarMode = MenuBarMode(appName: "Drive Manager", keyPrefix: "drivemanager.mac", menuBarKey: "showMenuBarMonitor")
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.menuBarMode.start()
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !UserDefaults.standard.bool(forKey: "showMenuBarMonitor")
+        Self.menuBarMode.lastWindowClosed()
     }
 }
 
@@ -99,6 +106,12 @@ struct DriveManagerApp: App {
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { updater.checkForUpdates(nil) }
             }
+            CommandGroup(after: .appSettings) {
+                Menu("When the Last Window Closes") {
+                    CloseBehaviorControls(store: DriveManagerAppDelegate.menuBarMode.store, inMenu: true)
+                }
+                .disabled(!showMenuBarMonitor)
+            }
         }
 
         Window("Drive Details", id: detailWindowID) {
@@ -114,6 +127,12 @@ struct DriveManagerApp: App {
                     Toggle("Keep Drive Manager in the menu bar", isOn: $showMenuBarMonitor)
                     Text("Close the main window and continue monitoring drives from the menu bar.")
                         .foregroundStyle(.secondary)
+                    if showMenuBarMonitor {
+                        CloseBehaviorControls(store: DriveManagerAppDelegate.menuBarMode.store)
+                    } else {
+                        Text("With the menu bar item off, closing the last window quits Drive Manager.")
+                            .foregroundStyle(.secondary)
+                    }
                     Toggle("Open a licence key's app when the key is plugged in", isOn: $openKeyApps)
                     Text("iLok License Manager, eLicenser Control Center and CodeMeter Control Center, when installed. Keys already plugged in when Drive Manager starts do not open anything.")
                         .foregroundStyle(.secondary)
@@ -125,7 +144,7 @@ struct DriveManagerApp: App {
                 RemoteSettingsView(appName: "Drive Manager", hosting: remote.hosting, machines: remote.machines)
                     .tabItem { Label("Other Macs", systemImage: "network") }
             }
-            .frame(width: 520, height: 460)
+            .frame(width: 520, height: 520)
         }
 
         MenuBarExtra(isInserted: $showMenuBarMonitor) {
@@ -178,7 +197,10 @@ struct ContentView: View {
         .toolbar {
             if showMenuBarMonitor {
                 ToolbarItem {
-                    Button { dismissWindow(id: driveManagerWindowID) } label: {
+                    Button {
+                        DriveManagerAppDelegate.menuBarMode.closeToMenuBar()
+                        dismissWindow(id: driveManagerWindowID)
+                    } label: {
                         Label("Close to Menu Bar", systemImage: "xmark")
                     }
                 }
