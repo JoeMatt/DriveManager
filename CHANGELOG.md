@@ -1,0 +1,26 @@
+# Changelog
+
+## Unreleased
+
+### Added
+
+- Added 18 lifecycle unit tests covering last-window close decisions, first-close answers,
+  Dock icon policy, preference persistence, legacy preference handling, prompt reset, and
+  preference isolation. Preference tests use unique `UserDefaults` suites rather than app settings.
+- Documented menu-bar mode, close behavior controls, reopening the main window, and the
+  Close to Menu Bar toolbar override in the README.
+- Documented the test command, GUI verification boundaries, and the lack of active-copy or
+  benchmark checks before allowing the app to quit.
+
+### Fixed
+
+- Fixed the Swift 6 actor-isolation compatibility warning in `MenuBarMode` by marking the
+  termination callback `@Sendable` while retaining main-actor execution.
+
+### Validation
+
+- `swift build` succeeded on `main`.
+- `swift test` passed all 32 tests with zero failures.
+- `git diff --check` passed.
+- AppKit alerts, Dock/⌘-Tab transitions, window notifications, and the toolbar's one-close
+  override still require manual GUI verification.
