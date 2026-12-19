@@ -22,6 +22,30 @@ menu to check immediately.
 - SMART health from `usbsmart` and bay, alert and history data from `drobo`, when those apps are installed.
 - Nicknames, roles, tags and notes are saved in `~/Library/Application Support/DriveManager/notes.json`; copy logs in `logs/` next to it.
 
+## Closing windows and menu-bar mode
+
+With **Settings → General → Keep Drive Manager in the menu bar** enabled, the first time
+you close the last window, Drive Manager asks whether to keep running in the menu bar or quit.
+The prompt also lets you hide the Dock icon while no window is open; this is selected by default.
+Your answer is remembered across launches.
+
+- **Keep Running in Menu Bar** leaves monitoring running after the last window closes.
+- **Hide Dock Icon When Closed** removes the Dock icon and ⌘-Tab entry while no regular window
+  is open. Reopening a window restores them. A minimized regular window still counts as open.
+- Change these choices in **Settings → General** or the app menu's **When the Last Window Closes**
+  submenu. Dock visibility changes apply immediately.
+- **Ask Again Next Time** asks on the next last-window close instead of using the saved answer.
+- The main window's **Close to Menu Bar** toolbar button keeps the app running for that close,
+  even if ordinary closing is set to quit. If you have not answered the prompt yet, this button
+  records a keep-running choice using the current Dock preference; otherwise it preserves your
+  saved close behavior.
+- Use **Open Drive Manager** in the menu-bar panel to reopen the main window.
+
+Turning off the menu-bar item makes closing the last window quit the app, and disables the
+close-behavior submenu. These settings govern the last window closing, not an explicit Quit command.
+The close handler does not currently check for active copies or benchmarks before allowing the
+app to quit; let those operations finish before choosing a close action that quits.
+
 ## Copy
 
 Sources are only ever opened read-only and nothing is deleted. Each file is read with the cache bypassed, written by a separate writer to a hidden `.name.dmpart` file, checksummed (SHA-256) while reading, read back from the destination to verify, then renamed into place. Files on the same APFS volume are cloned instantly. Files already there with the same size and date are skipped; files that differ are left alone unless "Replace files that differ" is on. Hard links are copied as separate files.
@@ -55,6 +79,12 @@ with the other apps that use [DriveLink](https://github.com/JoeMatt/drivelink).
     ./build.sh --open
 
 Needs Xcode's Swift toolchain. `DriveManager --dump` prints the scanned inventory as JSON.
+
+Run the unit tests with `swift test`. The close-behavior tests cover the decision rules,
+first-close answers, Dock policy, preference persistence, legacy-preference handling and prompt
+reset using isolated `UserDefaults` suites, without changing your app preferences. Actual AppKit
+alerts, Dock/⌘-Tab transitions, window notifications and the toolbar's one-close override still
+need a manual GUI check.
 
 ## Releases
 
