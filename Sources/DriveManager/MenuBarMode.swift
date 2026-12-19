@@ -16,7 +16,7 @@ final class MenuBarMode {
     let store: CloseBehaviorStore
     private let appName: String
     private let menuBarKey: String?
-    private let terminate: @MainActor () -> Void
+    private let terminate: @MainActor @Sendable () -> Void
     private var observers: [NSObjectProtocol] = []
     private var asking = false
     /// Set by a "Close to Menu Bar" button: the close it makes keeps the app running.
@@ -27,7 +27,7 @@ final class MenuBarMode {
     ///   - menuBarKey: The `UserDefaults` key of the app's "show in the menu bar" switch, or nil when
     ///     the menu bar item is always shown.
     nonisolated init(appName: String, keyPrefix: String, menuBarKey: String?,
-                     terminate: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {
+                     terminate: @escaping @MainActor @Sendable () -> Void = { NSApp.terminate(nil) }) {
         self.store = CloseBehaviorStore(keyPrefix: keyPrefix)
         self.appName = appName
         self.menuBarKey = menuBarKey
