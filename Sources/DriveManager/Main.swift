@@ -108,6 +108,7 @@ struct DriveManagerApp: App {
             }
             CommandGroup(after: .appSettings) {
                 Menu("When the Last Window Closes") {
+                    MenuIconPicker()
                     CloseBehaviorControls(store: DriveManagerAppDelegate.menuBarMode.store, inMenu: true)
                 }
                 .disabled(!showMenuBarMonitor)

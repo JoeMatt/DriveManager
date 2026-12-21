@@ -1,7 +1,38 @@
 import AppKit
 import SwiftUI
 
+enum MenuIconStyle: String, CaseIterable {
+    case filled = "Filled"
+    case outline = "Outline"
+    case color = "Color"
+
+    static let initial = MenuIconStyle.outline
+
+    var image: Image {
+        guard let url = Bundle.main.url(forResource: "MenuDriveManager" + rawValue,
+                                        withExtension: "png", subdirectory: "Artwork"),
+              let icon = NSImage(contentsOf: url) else {
+            return Image(systemName: "externaldrive")
+        }
+        icon.isTemplate = self != .color
+        return Image(nsImage: icon)
+    }
+}
+
+struct MenuIconPicker: View {
+    @AppStorage("menuIconStyle") private var style = MenuIconStyle.initial
+
+    var body: some View {
+        Picker("Menu bar icon style", selection: $style) {
+            ForEach(MenuIconStyle.allCases, id: \.self) { choice in
+                Text(choice.rawValue).tag(choice)
+            }
+        }
+    }
+}
+
 struct DriveMenuLabel: View {
+    @AppStorage("menuIconStyle") private var style = MenuIconStyle.initial
     @ObservedObject var store: Store
 
     var body: some View {
@@ -10,8 +41,8 @@ struct DriveMenuLabel: View {
         let status = health.contains(.attention) ? "Drive needs attention"
             : health.contains(.unknown) ? "SMART status unknown"
             : health.contains(.passed) ? "SMART checks passed" : "Drive Manager"
-        Label(status, systemImage: health.contains(.attention) ? "externaldrive.badge.exclamationmark" : "externaldrive")
-            .labelStyle(.iconOnly)
+        (health.contains(.attention) ? Image(systemName: "externaldrive.badge.exclamationmark") : style.image)
+            .accessibilityLabel(status)
             .task {
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(600)) } catch { break }
