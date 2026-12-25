@@ -1,6 +1,6 @@
 #!/bin/bash
-# Packages Drive Manager for a release: build, sign, notarize, then a DMG, a ZIP and checksums
-# in build/release/. Usage: VERSION=1.2.3 scripts/package.sh
+# Packages Drive Manager for a release: a universal build (Apple silicon and Intel), signed and
+# notarized, then a DMG, a ZIP and checksums in build/release/. Usage: VERSION=1.2.3 scripts/package.sh
 #
 # SIGN_IDENTITY   Developer ID Application certificate (hash or name). Unset: ad hoc signature,
 #                 no notarization, and Gatekeeper will warn on other Macs.
@@ -13,7 +13,8 @@ cd "$(dirname "$0")/.."
 : "${VERSION:?Set VERSION, for example VERSION=1.2.3}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION must be x.y.z" >&2; exit 1; }
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
-export VERSION SIGN_IDENTITY
+ARCHS="arm64 x86_64"
+export VERSION SIGN_IDENTITY ARCHS
 
 notary=()
 if [[ -n "${NOTARY_PROFILE:-}" ]]; then
@@ -38,10 +39,11 @@ notarize() {
 ./build.sh
 APP="build/Drive Manager.app"
 OUT="build/release"
-NAME="DriveManager-$VERSION-arm64"
+NAME="DriveManager-$VERSION-universal"
 rm -rf "$OUT"; mkdir -p "$OUT"
 
-lipo -archs "$APP/Contents/MacOS/DriveManager" | grep -qw arm64 || { echo "Not an arm64 build" >&2; exit 1; }
+archs="$(lipo -archs "$APP/Contents/MacOS/DriveManager" | tr ' ' '\n' | sort | xargs)"
+[[ "$archs" == "arm64 x86_64" ]] || { echo "Expected arm64 and x86_64, got: $archs" >&2; exit 1; }
 codesign --verify --strict --deep "$APP"
 
 if [[ ${#notary[@]} -gt 0 ]]; then

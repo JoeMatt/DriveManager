@@ -15,7 +15,7 @@ if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not build.isdecimal()
     raise SystemExit("Invalid release version or build number")
 if len(base64.b64decode(signature, validate=True)) != 64:
     raise SystemExit("Invalid update signature")
-path = Path("build/release") / f"DriveManager-{version}-arm64.zip"
+path = Path("build/release") / f"DriveManager-{version}-universal.zip"
 url = f"https://github.com/JoeMatt/DriveManager/releases/download/v{version}/{path.name}"
 
 rss = ET.Element("rss", version="2.0")
