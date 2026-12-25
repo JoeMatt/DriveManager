@@ -159,12 +159,16 @@ extension Store {
         guard !mine.isEmpty else { return [] }
         // Held back until the other Mac is seen to go down, or for five minutes if it never does.
         for share in mine { sharesAway[share.id] = ShareAway(notice: notice.id, until: deadline.addingTimeInterval(300)) }
+        let answerBy = deadline.addingTimeInterval(-min(3, Double(seconds) / 4))
+        // A mount that started before the notice would finish after the answer: wait for it.
+        while mine.contains(where: { busy["share:" + $0.id] != nil }), Date() < answerBy {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
         shareMounts = await Task.detached { NetworkShares.mounted() }.value
         var left = mine.filter { shareMounts[$0.id] != nil }
-        guard !left.isEmpty else { return [] }
+        guard !left.isEmpty else { return mine.filter { busy["share:" + $0.id] != nil }.map { NetworkShares.name($0.url) } }
         let doing = notice.why == "shutdown" ? "shutting down" : "restarting"
         banner = "\(machine) is \(doing). Its shares unmount within \(seconds) seconds: save your work."
-        let answerBy = deadline.addingTimeInterval(-min(3, Double(seconds) / 4))
         while true {
             for share in left {
                 guard let path = shareMounts[share.id], busy["share:" + share.id] == nil else { continue }

@@ -107,6 +107,15 @@ struct DriveManagerApp: App {
         UserDefaults.standard.register(defaults: ["showMenuBarMonitor": true, "openKeyApps": true])
         DriveManagerAppDelegate.holdPowerOff = { [weak store] why, proceed in
             guard let store else { return false }
+            if let now = store.leaving, !now.done {
+                // Ask Now is still waiting for answers: wait with it, no longer than a restart may be held.
+                let limit = min(now.ends, Date().addingTimeInterval(TimeInterval(PowerOff.systemWait)))
+                Task { @MainActor in
+                    while store.leaving?.done == false, Date() < limit { try? await Task.sleep(for: .milliseconds(250)) }
+                    proceed()
+                }
+                return true
+            }
             // A notice sent by hand in the last few minutes already did the asking.
             let asked = store.leaving.map { $0.ends.addingTimeInterval(300) > Date() } ?? false
             guard store.asksBeforePowerOff, !asked, !(store.remoteClients?().isEmpty ?? true) else { return false }

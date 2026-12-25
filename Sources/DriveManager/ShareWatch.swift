@@ -129,6 +129,13 @@ extension Store {
         }
     }
 
+    /// The server is gone: its return, seen by a check, mounts the share. The timed retries of
+    /// `mountSharesIfNeeded` stay as a fallback, but slowly, so a dead server is not tried on every scan.
+    private func markOffline(_ id: String) {
+        shareOffline.insert(id)
+        if (shareRetry[id]?.at ?? .distantPast) < Date().addingTimeInterval(300) { shareRetry[id] = (Date().addingTimeInterval(300), 300) }
+    }
+
     private func checked(_ share: NetworkShare, reachable: Bool) {
         let id = share.id, mounted = shareMounts[id] != nil
         guard shares.contains(where: { $0.id == id && $0.auto }), !sharesHeld.contains(id), busy["share:" + id] == nil else { return }
@@ -137,13 +144,13 @@ extension Store {
             // share goes back to following the server.
             guard !reachable || away.until < Date() else { return }
             sharesAway[id] = nil
-            if !mounted { shareOffline.insert(id) }
+            if !mounted { markOffline(id) }
         }
         shareMissed[id] = reachable ? nil : (shareMissed[id] ?? 0) + 1
         if reachable && mounted { shareSeen.insert(id) }
         if !mounted { shareSeen.remove(id) }
         if !reachable && !mounted && !shareOffline.contains(id) {
-            shareOffline.insert(id)
+            markOffline(id)
             shareStatus[id] = "The server is not on the network. Mounts when it is back."
         }
         switch ShareProbe.step(reachable: reachable, mounted: mounted, missed: shareMissed[id] ?? 0, seen: shareSeen.contains(id),
@@ -167,7 +174,7 @@ extension Store {
                     if let problem {
                         self.shareStatus[id] = "The server went away. Still mounted: \(problem)."
                     } else {
-                        self.shareOffline.insert(id)
+                        self.markOffline(id)
                         self.shareSeen.remove(id)
                         self.shareStatus[id] = "Unmounted when the server went away. Mounts when it is back."
                     }
