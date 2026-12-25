@@ -13,6 +13,7 @@ import SwiftUI
 //     setting is turned off.
 //   - Before every rewrite the file is compared with the one written last. If it differs,
 //     someone else changed the icon: the setting turns itself off and the icon is left alone.
+//   - Taking the icon off again is a write as well and follows the same rules.
 //   - Nothing is written to a read-only volume, the startup volume, a Time Machine volume, a disk
 //     image, a file system that cannot carry an icon, or a drive flagged as failing.
 //   - A change of free space or health alone is written at most once every ten minutes. Free
@@ -400,34 +401,53 @@ enum FinderIconWriter {
     /// Puts `image` on the volume. `expecting` is the hash of the icon written last time, or nil
     /// the first time, when an icon the volume already has is copied to `backup` first.
     static func write(_ image: NSImage, mount: String, expecting: String?, backup: URL) -> Outcome {
-        let current = try? Data(contentsOf: file(mount))
-        var backedUp = false
+        let current: Data?
+        do { current = try read(mount) } catch { return .failed("The volume's icon could not be read, so it was left alone.") }
+        var backedUp = false, copiedNow = false
         if let expecting {
             guard let current, FinderIconFiles.hash(current) == expecting else { return .changedOutside }
-        } else if let current {
+        } else if let kept = try? Data(contentsOf: backup) {
+            // An earlier first write got as far as changing the icon but was not recorded. The
+            // copy made then is the volume's own icon (empty: it had none); what is on the
+            // volume now is not, so the copy is not replaced.
+            backedUp = !kept.isEmpty
+        } else {
+            // Kept before anything changes, so a write that half succeeds can still be undone.
             do {
                 try FileManager.default.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try current.write(to: backup, options: .atomic)
-                backedUp = true
+                try (current ?? Data()).write(to: backup, options: .atomic)
+                backedUp = current != nil
+                copiedNow = true
             } catch {
                 return .failed("Could not keep a copy of the icon the volume already has, so it was left alone.")
             }
         }
         guard NSWorkspace.shared.setIcon(image, forFile: mount, options: []) else {
-            if backedUp { try? FileManager.default.removeItem(at: backup) }
+            // Nothing on the volume changed. A copy from an earlier attempt stays: that attempt did.
+            if copiedNow, (try? read(mount)) == current { try? FileManager.default.removeItem(at: backup) }
             return .failed("macOS would not write the icon to this volume.")
         }
-        guard let written = try? Data(contentsOf: file(mount)) else {
+        guard let written = try? read(mount) else {
             return .failed("The icon was set but its file could not be read back.")
         }
+        if expecting == nil, !backedUp { try? FileManager.default.removeItem(at: backup) }
         return .written(hash: FinderIconFiles.hash(written), backedUp: backedUp)
+    }
+
+    /// The icon file's bytes, or nil when the volume has none. Throws when there is one that
+    /// cannot be read, which is not the same as someone having removed it.
+    private static func read(_ mount: String) throws -> Data? {
+        let url = file(mount)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try Data(contentsOf: url)
     }
 
     /// Takes the icon off again: the volume's own icon goes back when there was one, byte for
     /// byte, and otherwise the volume returns to the standard icon.
     static func remove(mount: String, expecting: String, backup: URL?) -> Outcome {
-        guard let current = try? Data(contentsOf: file(mount)) else { return .changedOutside }
-        guard FinderIconFiles.hash(current) == expecting else { return .changedOutside }
+        let current: Data?
+        do { current = try read(mount) } catch { return .failed("The volume's icon could not be read, so it was left as it is.") }
+        guard let current, FinderIconFiles.hash(current) == expecting else { return .changedOutside }
         if let backup {
             // The volume had its own icon. If the copy cannot be read, keep everything as it is
             // so this can be tried again, rather than clearing the icon and forgetting the copy.
@@ -528,7 +548,8 @@ extension Store {
                 let record = iconRecords[key]
                 if let wait = iconRetry[key], wait > now { continue }
                 guard settings.enabled else {
-                    if let record, FinderIconRules.writable(mount) { removeIcon(key: key, mount: mount, record: record) }
+                    // Taking an icon off is a write too, so it waits for the same conditions.
+                    if let record, iconBlock(v, on: d) == nil { removeIcon(key: key, mount: mount, record: record) }
                     continue
                 }
                 guard iconBlock(v, on: d) == nil else { continue }
@@ -779,6 +800,15 @@ enum FinderIconSamples {
         if let keep { try? FileManager.default.copyItem(at: file, to: URL(fileURLWithPath: keep)) }
         check("turning it off succeeds", FinderIconWriter.remove(mount: mount, expecting: hash, backup: backup) == .removed)
         check("the volume's own icon is back, byte for byte", original != nil && (try? Data(contentsOf: file)) == original)
+
+        // A first write that changed the icon but was never recorded leaves its copy behind.
+        // The next first write must keep that copy, not replace it with what is on the volume now.
+        let marker = Data("the volume's own icon".utf8)
+        try? marker.write(to: backup)
+        if case .written(_, let backedUp) = FinderIconWriter.write(first, mount: mount, expecting: nil, backup: backup) {
+            check("a copy left by an interrupted first write is not replaced", backedUp && (try? Data(contentsOf: backup)) == marker)
+        } else { check("first write after an interrupted one", false) }
+        try? FileManager.default.removeItem(at: backup)
 
         check("clearing the icon", NSWorkspace.shared.setIcon(nil, forFile: mount, options: []))
         if case .written(let h, let backedUp) = FinderIconWriter.write(first, mount: mount, expecting: nil, backup: backup) {
