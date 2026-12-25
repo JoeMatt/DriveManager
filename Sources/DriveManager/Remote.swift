@@ -34,7 +34,7 @@ struct RemoteInventory: Codable {
             d.machine = machine
             d.machineName = name
             d.volumes = d.volumes.map { var v = $0; v.machine = machine; return v }
-            d.route = [Hop(id: "mac:" + machine, name: name)] + d.route.map { Hop(id: $0.id + "@" + machine, name: $0.name, linkBps: $0.linkBps) }
+            d.route = [Hop(id: "mac:" + machine, name: name)] + d.route.map { var h = $0; h.id += "@" + machine; return h }
             return d
         }
     }
@@ -338,6 +338,8 @@ extension Store {
             let request = try LinkBody.decode(RemoteDriveChange.self, from: body)
             guard driveLog[request.id] != nil else { throw LinkError.remote("That drive is not in that Mac's log any more.") }
             setDrive(request.id) { $0.label = request.label; $0.notes = request.notes; $0.fate = request.fate }
+        case "released":
+            released(try LinkBody.decode(RemoteReleased.self, from: body), by: (connection.peer.id, connection.peer.name))
         case "forgetDrive":
             let id = try LinkBody.decode(RemoteDeviceRef.self, from: body).id
             guard driveLog[id] != nil else { break }
@@ -381,6 +383,8 @@ final class RemoteCoordinator: ObservableObject {
         }
         // Reading the inventory is frequent and changes nothing; everything else is logged.
         hosting.server.audited = { $0 != "inventory" }
+        store.remoteClients = { [weak self] in self?.hosting.server.connections.map { ($0.peer.id, $0.peer.name) } ?? [] }
+        store.remoteBroadcast = { [weak self] event, body in self?.hosting.server.broadcast(event, body: body) }
         store.remoteRequest = { [weak self] machine, method, body in
             guard let link = self?.links[machine] else { throw LinkError.remote("Not connected to that Mac.") }
             return try await link.request(method, body: body, timeout: 120)
@@ -448,6 +452,14 @@ final class RemoteCoordinator: ObservableObject {
                         self.store.show(inventory, from: machine.id, named: machine.name)
                     } else if event.name == "message", let message = try? event.decode(RemoteText.self) {
                         self.store.message = "\(machine.name): \(message.text)"
+                    } else if event.name == "leaving", let notice = try? event.decode(RemoteLeaving.self) {
+                        // Unmounting can take until the other Mac's deadline; keep reading events meanwhile.
+                        Task {
+                            let kept = await self.store.letGo(notice, of: machine.name)
+                            _ = try? await link.request("released", RemoteReleased(id: notice.id, kept: kept), as: LinkEmpty.self)
+                        }
+                    } else if event.name == "staying", let notice = try? event.decode(RemoteDeviceRef.self) {
+                        self.store.stay(notice: notice.id)
                     }
                 }
                 self.store.clear(machine.id, status: "The connection closed.")

@@ -314,6 +314,9 @@ struct DriveMenu: View {
             ForEach(Array(device.alerts.enumerated()), id: \.offset) { _, alert in
                 Text(alert).foregroundStyle(Palette.warn)
             }
+            if let f = LinkAdvisor.finding(for: device, note: note) {
+                Text(f.title + ". " + f.advice).foregroundStyle(f.confirmed ? Palette.warn : .secondary)
+            }
         }
         .font(.caption)
         .foregroundStyle(.secondary)

@@ -43,8 +43,8 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>SURequireSignedFeed</key><true/>
 <key>SUEnableAutomaticChecks</key><true/>
 <key>SUAutomaticallyUpdate</key><false/>
-<key>NSBonjourServices</key><array><string>_drivelink._tcp</string></array>
-<key>NSLocalNetworkUsageDescription</key><string>Drive Manager finds other Macs you have paired so it can show and manage their drives.</string>
+<key>NSBonjourServices</key><array><string>_drivelink._tcp</string><string>_smb._tcp</string><string>_afpovertcp._tcp</string><string>_nfs._tcp</string></array>
+<key>NSLocalNetworkUsageDescription</key><string>Drive Manager finds other Macs you have paired, to show and manage their drives, and file servers whose shares it can mount.</string>
 </dict></plist>
 P
 if [[ "$SIGN_IDENTITY" == "-" ]]; then

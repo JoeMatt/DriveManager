@@ -19,6 +19,7 @@ menu to check immediately.
 - Mount, unmount and eject (never forced: a busy volume refuses).
 - Live Finder icons: a volume's icon in Finder can show the drive's photo, free space, tags, connection and speed (see below).
 - Speed test: writes a 2 GB temporary file, reads it back, removes it, and stores the result.
+- Slow link warning: a USB drive linked slower than its own USB interface supports is flagged, with what to try (see below).
 - Copy tab: copy and verify folders between drives (see below).
 - SMART health from `usbsmart` and bay, alert and history data from `drobo`, when those apps are installed.
 - Nicknames, roles, tags and notes are saved in `~/Library/Application Support/DriveManager/notes.json`; copy logs in `logs/` next to it.
@@ -106,6 +107,26 @@ are saved on the Mac the drive is plugged into, which also makes every check its
 Remote management is off until you turn it on, and only paired Macs can connect. Pairing is shared
 with the other apps that use [DriveLink](https://github.com/JoeMatt/drivelink).
 
+## Network shares
+
+Settings → Mounting keeps a list of SMB, AFP and NFS shares that Drive Manager mounts for you.
+Nothing here has been run on a real network yet.
+
+- **Finding them.** "Servers on this network" lists the file servers that announce themselves with
+  Bonjour. **Choose Shares…** opens macOS's own sign-in and share list; what you pick is mounted and
+  added. Typing `smb://server` with no share does the same. Passwords stay in your keychain.
+- **Following the network.** A share marked Automatic is checked every 20 seconds and whenever the
+  network changes. When its server has not answered for about a minute the share is unmounted, and
+  it is mounted again as soon as the server answers. A lost share with files open stays mounted
+  unless you turn on "Even when files on them are open".
+- **Restarting the Mac that has the drives.** When that Mac restarts or shuts down from the Apple
+  menu, Drive Manager on it tells the paired Macs connected to it (see above). Each unmounts that
+  Mac's shares, waiting while files are open, and answers; the restart goes ahead when all have
+  answered or after 20 seconds. This needs Drive Manager's Dock icon showing on that Mac, because
+  macOS closes apps without one at once. For any other restart, such as one from Terminal, press
+  **Ask Now** in Settings → Mounting first. A server without Drive Manager, such as a NAS, cannot
+  send the notice; its shares are still unmounted and remounted by the network check.
+
 ## Build and run
 
     ./build.sh --open
@@ -118,6 +139,30 @@ reset using isolated `UserDefaults` suites, without changing your app preference
 alerts, Dock/⌘-Tab transitions, window notifications and the toolbar's one-close override still
 need a manual GUI check.
 
+## Slow links
+
+A USB drive says what speed it is linked at and, separately, the fastest speed its USB interface
+supports. When the first is lower, the drive's detail pane and the menu bar panel say so and name
+what holds it back:
+
+- **The cable or the port.** The Mac can't tell these two apart. Where the Mac's own port says it
+  can go faster (USB-C ports on Apple silicon), the cable is named first.
+- **The port**, when the Mac's port says it tops out at the speed in use.
+- **A hub**, when a hub on the way is the slowest link.
+
+What it does not claim:
+
+- The interface is the enclosure's bridge chip, not the disk inside. A hard disk on a 5 Gb/s link is
+  not flagged, and neither is a drive whose saved speed test is well below what the link carries.
+  A flag on an untested SSD says to run a speed test to see whether it matters.
+- A drive that does not state its speeds is not flagged. No table of rated speeds by model is used.
+- 20 Gb/s (USB 3.2 Gen 2x2) drives report 10 Gb/s per lane and Macs link them at 10 Gb/s, so they
+  are not flagged.
+- Thunderbolt and USB4 links, and the e-marker chip in a cable, are not read yet.
+
+`DriveManager --usb-links` prints the same figures for every USB device from the command line.
+Drives on a paired Mac are checked the same way once that Mac runs a version with this feature.
+
 ## Releases
 
 Prebuilt downloads are on the Releases page: one universal build for Apple silicon and Intel Macs, macOS 14 or later. Day-to-day use is on Apple silicon. On Intel, CI runs the unit tests and the `--dump` inventory scan on GitHub's Intel runner; the windows have not been used on an Intel Mac. Pushing a tag `vX.Y.Z` (or running the Release workflow with a version) tests, builds, signs with Developer ID, notarizes and publishes a DMG, a ZIP and `SHA256SUMS.txt`. The signing secrets are listed at the top of `.github/workflows/release.yml`; without them the release is signed ad hoc. `VERSION=1.2.3 scripts/package.sh` does the same packaging locally.
@@ -126,6 +171,7 @@ Prebuilt downloads are on the Releases page: one universal build for Apple silic
 
 - `Sources/DriveManager/HardwareScanner.swift`, `VolumeScanner.swift`, `Drobo.swift`: data sources.
 - `Smart.swift`, `DiskOps.swift`, `Benchmark.swift`, `CopyEngine.swift`: SMART, mount/eject, speed test, copy.
+- `LinkSpeed.swift`: what a USB drive and port support, and the slow link warning.
 - `Store.swift`: live state, notes, plug/unplug detection.
 - `Remote.swift`: drives on paired Macs, and serving this Mac's to them.
 - `Lens.swift`, `Views.swift`, `CopyView.swift`, `Components.swift`: the UI.

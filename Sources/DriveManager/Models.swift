@@ -5,6 +5,8 @@ struct Hop: Codable, Hashable, Identifiable {
     var id: String
     var name: String
     var linkBps: Double?
+    /// The fastest link this port or hub says it can run, when it says. Nil means not known.
+    var maxBps: Double? = nil
 }
 
 struct Volume: Codable, Hashable, Identifiable {
@@ -124,6 +126,9 @@ struct Device: Codable, Hashable, Identifiable {
     var media: String         // SSD, HDD, ?
     var bus: String           // Internal, Thunderbolt, USB, SCSI
     var linkBps: Double?
+    /// The fastest USB speed the drive's own USB interface says it supports (see LinkSpeed.swift).
+    /// It describes the enclosure's bridge chip, not the disk inside. Nil means not known.
+    var maxLinkBps: Double? = nil
     var size: Int64
     var usedOverride: Int64?
     var disks: [String]
@@ -186,6 +191,8 @@ struct NotesFile: Codable {
     var noAutoMount: [String]?            // Volume.key of volumes that must not mount by themselves
     var shares: [NetworkShare]?
     var volumeIcons: [String: VolumeIconSettings]?   // live Finder icons, keyed by Volume.key (FinderIcons.swift)
+    var unmountLostShares: Bool?          // nil means yes: unmount an automatic share whose server went away
+    var forceLostShares: Bool?            // nil means no: a lost share with files open stays mounted
 
     mutating func removeLegacyDiskImages() {
         // Older scans saved disk images without an interconnect under their fallback disk key.

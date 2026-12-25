@@ -258,6 +258,10 @@ struct DetailPanel: View {
                     ForEach(Array(device.route.enumerated()), id: \.offset) { i, h in
                         row(i == 0 ? "Port" : "Hub", h.name + (fmtLink(h.linkBps).map { " · \($0)" } ?? ""))
                     }
+                    if let f = LinkAdvisor.finding(for: device, note: note) {
+                        Text("▲ " + f.title).font(mono).foregroundStyle(f.confirmed ? Palette.warn : Palette.dim)
+                        Text(f.advice).font(.system(size: 11)).foregroundStyle(Palette.dim).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 section("SPEED (MB/s, measured\(note.speedTestedAt.map { " " + $0.formatted(date: .abbreviated, time: .omitted) } ?? ""))") {
                     HStack {

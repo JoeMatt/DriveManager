@@ -9,6 +9,15 @@
   at every size up to 1024 pixels, and redraws it when those change. Off by default. A volume's
   own icon is kept and restored, an icon changed elsewhere is left alone, and read-only, startup,
   Time Machine and failing volumes are never written to. Works for volumes on a paired Mac.
+- Mounting settings list the SMB, AFP and NFS servers found on the network with Bonjour. Choosing
+  one opens macOS's sign-in and share list, and the shares picked are mounted and added.
+- Automatic network shares follow their server: unmounted after it has not answered for about a
+  minute, mounted again when it answers. Forced unmounting of a lost share with open files is opt-in.
+- A Mac that restarts or shuts down asks the paired Macs connected to it to unmount its shares
+  first, and waits for their answers up to a time limit. "Ask Now" does the same by hand.
+- Slow link warning: a USB drive linked slower than its USB interface supports is flagged in the
+  detail pane and the menu bar panel, naming the cable or port, the port, or a hub. Also shown for
+  drives on a paired Mac. `DriveManager --usb-links` prints the figures.
 - Added 18 lifecycle unit tests covering last-window close decisions, first-close answers,
   Dock icon policy, preference persistence, legacy preference handling, prompt reset, and
   preference isolation. Preference tests use unique `UserDefaults` suites rather than app settings.
