@@ -17,6 +17,12 @@ enum Main {
             print(String(data: try! e.encode(Scanner.scan()), encoding: .utf8)!)
             return
         }
+        if CommandLine.arguments.contains("--usb-links") {
+            // DriveManager --usb-links: what each USB device is linked at and supports, then any drive held back
+            UsbCapability.report().forEach { print($0) }
+            for d in Scanner.scan() { if let f = LinkAdvisor.finding(for: d) { print("▲ \(d.model): \(f.title). \(f.advice)") } }
+            return
+        }
         if CommandLine.arguments.contains("--drivelog") {
             // DriveManager --drivelog: print the drive report for what is in the docks now (saves nothing)
             var log: [String: DriveRecord] = [:]

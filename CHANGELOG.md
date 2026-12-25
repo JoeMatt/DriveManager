@@ -10,6 +10,9 @@
   minute, mounted again when it answers. Forced unmounting of a lost share with open files is opt-in.
 - A Mac that restarts or shuts down asks the paired Macs connected to it to unmount its shares
   first, and waits for their answers up to a time limit. "Ask Now" does the same by hand.
+- Slow link warning: a USB drive linked slower than its USB interface supports is flagged in the
+  detail pane and the menu bar panel, naming the cable or port, the port, or a hub. Also shown for
+  drives on a paired Mac. `DriveManager --usb-links` prints the figures.
 - Added 18 lifecycle unit tests covering last-window close decisions, first-close answers,
   Dock icon policy, preference persistence, legacy preference handling, prompt reset, and
   preference isolation. Preference tests use unique `UserDefaults` suites rather than app settings.
