@@ -194,6 +194,7 @@ extension Store {
         file.shares = shares.filter { $0.id != share.id }
         if file.shares?.isEmpty == true { file.shares = nil }
         shareStatus[share.id] = nil; shareRetry[share.id] = nil
+        shareMissed[share.id] = nil; shareSeen.remove(share.id); shareOffline.remove(share.id)
         saveFile()
     }
 
@@ -202,7 +203,7 @@ extension Store {
         file.shares?[i].auto = on
         sharesHeld.remove(share.id)
         saveFile()
-        if on { mountSharesIfNeeded() }
+        if on { mountSharesIfNeeded() } else { shareOffline.remove(share.id); shareSeen.remove(share.id); shareMissed[share.id] = nil }
     }
 
     func mountShare(_ share: NetworkShare, askUser: Bool) {
@@ -217,7 +218,7 @@ extension Store {
                 self.busy["share:" + id] = nil
                 self.shareMounts = mounts
                 self.shareStatus[id] = error
-                if error == nil { self.shareRetry[id] = nil } else {
+                if error == nil { self.shareRetry[id] = nil; self.shareOffline.remove(id) } else {
                     // Try again later, waiting twice as long each time, up to 15 minutes.
                     let wait = min(900, max(60, (self.shareRetry[id]?.wait ?? 30) * 2))
                     self.shareRetry[id] = (Date().addingTimeInterval(wait), wait)
@@ -282,7 +283,7 @@ struct MountSettingsView: View {
                         }
                         Spacer()
                         Toggle("Automatic", isOn: Binding(get: { share.auto }, set: { store.setShareAuto(share, $0) }))
-                            .toggleStyle(.checkbox).help("Mount when Drive Manager starts and whenever the share is found unmounted")
+                            .toggleStyle(.checkbox).help("Mount when Drive Manager starts and whenever the share is found unmounted, and follow the server as it comes and goes")
                         if store.shareMounts[share.id] == nil {
                             Button("Mount") { store.mountShare(share, askUser: true) }
                         } else {
@@ -298,6 +299,13 @@ struct MountSettingsView: View {
                     Button("Add", action: add).disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 Text("SMB, AFP and NFS addresses. A server with no share, like smb://server, lets you pick from its shares. Passwords are never stored here: macOS asks once and keeps them in your keychain.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("When a server goes away") {
+                Toggle("Unmount its automatic shares", isOn: Binding(get: { store.unmountsLostShares }, set: { store.setUnmountsLostShares($0) }))
+                Toggle("Even when files on them are open", isOn: Binding(get: { store.forcesLostShares }, set: { store.setForcesLostShares($0) }))
+                    .disabled(!store.unmountsLostShares)
+                Text("A server counts as gone after it has not answered for about a minute, for example when this Mac leaves the network or the server shuts down. Its shares mount again when it answers. Unsaved changes in files open on a lost share cannot be saved either way.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Servers on this network") {

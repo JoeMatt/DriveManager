@@ -1,3 +1,4 @@
+import Network
 import Foundation
 import DiskArbitration
 import IOKit
@@ -60,6 +61,13 @@ final class Store: ObservableObject {
     @Published var shareStatus: [String: String] = [:]
     var shareRetry: [String: (at: Date, wait: TimeInterval)] = [:]
     var sharesHeld: Set<String> = []
+    /// Following the network (ShareWatch.swift): failed checks in a row, shares whose server
+    /// answered while mounted, and shares whose server this app found gone.
+    var shareMissed: [String: Int] = [:]
+    var shareSeen: Set<String> = []
+    var shareOffline: Set<String> = []
+    var shareChecking = false
+    var pathMonitor: NWPathMonitor?
     /// BSD names being mounted with the Mount button, which a "no automatic mount" must not stop.
     var mountsAllowed: Set<String> = []
     @Published var showIgnored = UserDefaults.standard.bool(forKey: "showIgnored") {
@@ -347,6 +355,7 @@ final class Store: ObservableObject {
             file = saved
         }
         watch()
+        watchShares()
         refresh()
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in Task { @MainActor in self?.refresh() } }
     }
