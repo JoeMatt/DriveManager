@@ -132,9 +132,8 @@ jobs:
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             gh release upload "v$VERSION" "${files[@]}" --clobber
           else
-            release_flags=()
-            if [ "$DRAFT" = true ]; then release_flags+=(--draft); fi
-            gh release create "v$VERSION" "${files[@]}" "${release_flags[@]}" --target "$GITHUB_SHA" \
+            # No empty array here: the runner's bash 3.2 treats expanding one as unbound under set -u.
+            gh release create "v$VERSION" "${files[@]}" --draft="$DRAFT" --target "$GITHUB_SHA" \
               --title "Drive Manager $VERSION" --generate-notes --notes-file "$notes"
           fi
 
