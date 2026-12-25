@@ -4,6 +4,11 @@
 
 ### Added
 
+- Added live Finder icons: a per-volume setting that draws the volume's icon in Finder with
+  the hardware photo, free space, tags, connection type, link speed, measured speed and health,
+  at every size up to 1024 pixels, and redraws it when those change. Off by default. A volume's
+  own icon is kept and restored, an icon changed elsewhere is left alone, and read-only, startup,
+  Time Machine and failing volumes are never written to. Works for volumes on a paired Mac.
 - Mounting settings list the SMB, AFP and NFS servers found on the network with Bonjour. Choosing
   one opens macOS's sign-in and share list, and the shares picked are mounted and added.
 - Automatic network shares follow their server: unmounted after it has not answered for about a

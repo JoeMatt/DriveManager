@@ -190,6 +190,7 @@ struct NotesFile: Codable {
     var volumeTags: [String: [String]]?   // keyed by Volume.key
     var noAutoMount: [String]?            // Volume.key of volumes that must not mount by themselves
     var shares: [NetworkShare]?
+    var volumeIcons: [String: VolumeIconSettings]?   // live Finder icons, keyed by Volume.key (FinderIcons.swift)
     var unmountLostShares: Bool?          // nil means yes: unmount an automatic share whose server went away
     var forceLostShares: Bool?            // nil means no: a lost share with files open stays mounted
 

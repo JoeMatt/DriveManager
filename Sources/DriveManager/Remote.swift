@@ -19,6 +19,10 @@ struct RemoteInventory: Codable {
     var speedBlocks: [String: String] = [:]
     var driveLog: [String: DriveRecord] = [:]
     var scannedAt = Date()
+    /// Live Finder icons. Optional because a Mac running an older version does not send them.
+    var volumeIcons: [String: VolumeIconSettings]?
+    var iconBlocks: [String: String]?
+    var iconStatus: [String: String]?
 
     /// The devices as this Mac lists them: ids that cannot collide with local ones, and a first
     /// hop naming the Mac so Rack and Wiring keep each Mac's ports apart.
@@ -136,6 +140,9 @@ extension Store {
                 } else if key.hasPrefix("tags:") {
                     let id = String(key.dropFirst(5))
                     next.volumeTags[id] = group.inventory.volumeTags[id]
+                } else if key.hasPrefix("icon:") {
+                    let id = String(key.dropFirst(5))
+                    if next.volumeIcons != nil { next.volumeIcons?[id] = group.inventory.volumeIcons?[id] }
                 } else if key.hasPrefix("drive:") {
                     let id = String(key.dropFirst(6))
                     if let mine = group.inventory.driveLog[id], var record = next.driveLog[id] {
@@ -247,9 +254,13 @@ extension Store {
         for d in inventory.devices where d.connected { blocks[d.id] = speedTestBlock(d) }
         // Busy states this Mac is only showing for another Mac are not its own.
         let theirs = Set(remote.flatMap(\.busyKeys))
-        return RemoteInventory(devices: inventory.devices, notes: file.notes, volumeTags: file.volumeTags ?? [:],
-                               busy: busy.filter { !theirs.contains($0.key) }, speedBlocks: blocks, driveLog: driveLog,
-                               scannedAt: inventory.scannedAt)
+        var out = RemoteInventory(devices: inventory.devices, notes: file.notes, volumeTags: file.volumeTags ?? [:],
+                                  busy: busy.filter { !theirs.contains($0.key) }, speedBlocks: blocks, driveLog: driveLog,
+                                  scannedAt: inventory.scannedAt)
+        out.volumeIcons = file.volumeIcons ?? [:]
+        out.iconBlocks = iconBlocks()
+        out.iconStatus = iconStatus
+        return out
     }
 
     /// Whether a paired Mac may eject this device: the same rule as the menu bar's Eject.
@@ -283,6 +294,12 @@ extension Store {
                 throw LinkError.remote("That volume is not known on that Mac any more.")
             }
             setVolumeTags(volume, Array(request.tags.prefix(32)))
+        case "setVolumeIcon":
+            let request = try LinkBody.decode(RemoteIconChange.self, from: body)
+            guard let volume = inventory.devices.flatMap(\.volumes).first(where: { $0.key == request.key }) else {
+                throw LinkError.remote("That volume is not known on that Mac any more.")
+            }
+            setIconSettings(volume, request.settings)
         case "mount":
             let request = try LinkBody.decode(RemoteMount.self, from: body)
             guard let volume = inventory.devices.filter(\.connected).flatMap(\.volumes).first(where: { $0.id == request.bsd }) else {

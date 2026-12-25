@@ -44,6 +44,16 @@ enum Main {
             }
             return
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--finder-icon-samples"), CommandLine.arguments.count > i + 1 {
+            // DriveManager --finder-icon-samples <folder>: draws sample Finder icons there, to look at
+            exit(MainActor.assumeIsolated { FinderIconSamples.write(to: CommandLine.arguments[i + 1]) } ? 0 : 1)
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--finder-icon-test"), CommandLine.arguments.count > i + 1 {
+            // DriveManager --finder-icon-test <scratch volume> [<copy of the icon file>]: sets, updates
+            // and removes an icon on a volume made for the test. Replaces any icon that volume has.
+            let keep = CommandLine.arguments.count > i + 2 ? CommandLine.arguments[i + 2] : nil
+            exit(MainActor.assumeIsolated { FinderIconSamples.selfTest(mount: CommandLine.arguments[i + 1], keep: keep) } ? 0 : 1)
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--speedtest"), CommandLine.arguments.count > i + 1 {
             // DriveManager --speedtest <folder on the drive>
             do {
