@@ -4,6 +4,12 @@
 
 ### Added
 
+- Mounting settings list the SMB, AFP and NFS servers found on the network with Bonjour. Choosing
+  one opens macOS's sign-in and share list, and the shares picked are mounted and added.
+- Automatic network shares follow their server: unmounted after it has not answered for about a
+  minute, mounted again when it answers. Forced unmounting of a lost share with open files is opt-in.
+- A Mac that restarts or shuts down asks the paired Macs connected to it to unmount its shares
+  first, and waits for their answers up to a time limit. "Ask Now" does the same by hand.
 - Added 18 lifecycle unit tests covering last-window close decisions, first-close answers,
   Dock icon policy, preference persistence, legacy preference handling, prompt reset, and
   preference isolation. Preference tests use unique `UserDefaults` suites rather than app settings.

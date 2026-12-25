@@ -194,7 +194,7 @@ extension Store {
         file.shares = shares.filter { $0.id != share.id }
         if file.shares?.isEmpty == true { file.shares = nil }
         shareStatus[share.id] = nil; shareRetry[share.id] = nil
-        shareMissed[share.id] = nil; shareSeen.remove(share.id); shareOffline.remove(share.id)
+        shareMissed[share.id] = nil; shareSeen.remove(share.id); shareOffline.remove(share.id); sharesAway[share.id] = nil
         saveFile()
     }
 
@@ -211,6 +211,7 @@ extension Store {
         let id = share.id
         busy["share:" + id] = "Mounting"
         sharesHeld.remove(id)
+        sharesAway[id] = nil
         Task.detached(priority: .utility) {
             let error = NetworkShares.mount(url, askUser: askUser)
             let mounts = NetworkShares.mounted()
@@ -244,7 +245,7 @@ extension Store {
 
     /// Called after every scan: mounts each automatic share that is not mounted and is due a try.
     func mountSharesIfNeeded() {
-        for share in shares where share.auto && shareMounts[share.id] == nil && !sharesHeld.contains(share.id) {
+        for share in shares where share.auto && shareMounts[share.id] == nil && !sharesHeld.contains(share.id) && sharesAway[share.id] == nil {
             if let retry = shareRetry[share.id], retry.at > Date() { continue }
             mountShare(share, askUser: false)
         }
@@ -259,6 +260,7 @@ struct MountSettingsView: View {
     @State private var problem: String?
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
     @StateObject private var browser = ShareBrowser()
+    @AppStorage("askBeforePowerOff") private var askBeforePowerOff = true
 
     var body: some View {
         Form {
@@ -306,6 +308,21 @@ struct MountSettingsView: View {
                 Toggle("Even when files on them are open", isOn: Binding(get: { store.forcesLostShares }, set: { store.setForcesLostShares($0) }))
                     .disabled(!store.unmountsLostShares)
                 Text("A server counts as gone after it has not answered for about a minute, for example when this Mac leaves the network or the server shuts down. Its shares mount again when it answers. Unsaved changes in files open on a lost share cannot be saved either way.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Before this Mac restarts or shuts down") {
+                Toggle("Ask paired Macs to unmount this Mac's shares first", isOn: $askBeforePowerOff)
+                HStack {
+                    Button("Ask Now") { Task { await store.askClientsToLetGo(why: "restart", seconds: PowerOff.askedWait) } }
+                        .disabled((store.remoteClients?().isEmpty ?? true) || store.leaving?.done == false)
+                        .help("Do this before a restart that Drive Manager cannot hold, such as one started in Terminal")
+                    if store.leaving?.done == true {
+                        Button("Tell Them to Stay") { store.tellClientsToStay() }
+                    }
+                    Spacer()
+                }
+                if let text = store.leavingText { Text(text).font(.caption) }
+                Text("Paired Macs that have Drive Manager open and are connected to this Mac unmount its shares, wait while files are open, and answer when done. A restart or shutdown from the Apple menu is held for up to \(PowerOff.systemWait) seconds, and only while Drive Manager's Dock icon is showing: macOS closes apps without one at once. Ask Now waits up to \(PowerOff.askedWait) seconds. Their shares mount again when this Mac is back.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Servers on this network") {

@@ -78,6 +78,16 @@ final class DriveManagerAppDelegate: NSObject, NSApplicationDelegate {
         Self.menuBarMode.start()
     }
 
+    /// Holds a restart or shutdown while paired Macs let go of this Mac's shares (Leaving.swift).
+    /// Returns false when there is nothing to wait for; otherwise calls `proceed` when done.
+    @MainActor static var holdPowerOff: (@MainActor (_ why: String, _ proceed: @escaping @MainActor () -> Void) -> Bool)?
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let why = PowerOff.reason(), let hold = Self.holdPowerOff,
+              hold(why, { sender.reply(toApplicationShouldTerminate: true) }) else { return .terminateNow }
+        return .terminateLater
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         Self.menuBarMode.lastWindowClosed()
     }
@@ -95,6 +105,17 @@ struct DriveManagerApp: App {
         _store = StateObject(wrappedValue: store)
         _remote = StateObject(wrappedValue: RemoteCoordinator(store: store))
         UserDefaults.standard.register(defaults: ["showMenuBarMonitor": true, "openKeyApps": true])
+        DriveManagerAppDelegate.holdPowerOff = { [weak store] why, proceed in
+            guard let store else { return false }
+            // A notice sent by hand in the last few minutes already did the asking.
+            let asked = store.leaving.map { $0.ends.addingTimeInterval(300) > Date() } ?? false
+            guard store.asksBeforePowerOff, !asked, !(store.remoteClients?().isEmpty ?? true) else { return false }
+            Task { @MainActor in
+                await store.askClientsToLetGo(why: why, seconds: PowerOff.systemWait)
+                proceed()
+            }
+            return true
+        }
         NSApplication.shared.setActivationPolicy(.regular)
     }
     var body: some Scene {

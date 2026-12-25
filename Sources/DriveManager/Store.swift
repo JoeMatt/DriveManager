@@ -68,6 +68,14 @@ final class Store: ObservableObject {
     var shareOffline: Set<String> = []
     var shareChecking = false
     var pathMonitor: NWPathMonitor?
+    /// Coordinated restarts (Leaving.swift): this Mac's own notice, shares held back because their
+    /// Mac said it is going away, and the names this Mac answers to.
+    @Published var leaving: Leaving?
+    var sharesAway: [String: ShareAway] = [:]
+    var ownNames: [String] = []
+    /// The paired Macs connected to this one, and sending all of them an event. Set by RemoteCoordinator.
+    var remoteClients: (() -> [(id: String, name: String)])?
+    var remoteBroadcast: ((_ event: String, _ body: Data) -> Void)?
     /// BSD names being mounted with the Mount button, which a "no automatic mount" must not stop.
     var mountsAllowed: Set<String> = []
     @Published var showIgnored = UserDefaults.standard.bool(forKey: "showIgnored") {

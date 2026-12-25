@@ -70,4 +70,22 @@ final class NetworkShareTests: XCTestCase {
         // Not mounted for another reason, such as a refused sign-in: the usual retries handle it.
         XCTAssertEqual(ShareProbe.step(reachable: true, mounted: false, missed: 0, seen: false, offline: false, unmountLost: true), .nothing)
     }
+
+    func testARestartNoticeMatchesOnlySharesOnThatMac() {
+        let names = ["studio.lan", "joes-mac-studio.local", "192.168.1.20", "joe's mac studio"]
+        XCTAssertTrue(ShareHosts.matches("smb://joe@Studio.lan/Media", names: names))
+        XCTAssertTrue(ShareHosts.matches("smb://192.168.1.20/Media", names: names))
+        XCTAssertTrue(ShareHosts.matches("smb://studio.local/Media", names: names))
+        XCTAssertTrue(ShareHosts.matches("smb://studio/Media", names: names))
+        XCTAssertTrue(ShareHosts.matches("smb://Joe's%20Mac%20Studio._smb._tcp.local/Media", names: names))
+        XCTAssertFalse(ShareHosts.matches("smb://nas.lan/Media", names: names))
+        XCTAssertFalse(ShareHosts.matches("smb://192.168.1.21/Media", names: names))
+        XCTAssertFalse(ShareHosts.matches("smb://192.example/Media", names: names))
+        XCTAssertFalse(ShareHosts.matches("smb://NAS._smb._tcp.local/Media", names: names))
+    }
+
+    func testAShareIsNamedByItsLastPathPart() {
+        XCTAssertEqual(NetworkShares.name("smb://studio.lan/Media"), "Media")
+        XCTAssertEqual(NetworkShares.name("nfs://nas.local/volume1/backups"), "backups")
+    }
 }

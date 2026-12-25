@@ -93,7 +93,10 @@ extension Store {
     func watchShares() {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] _ in
+            // This Mac's names and addresses change with the network; a restart notice sends them.
+            let names = ShareHosts.ownNames()
             Task { @MainActor in
+                self?.ownNames = names
                 // Joining or leaving a network: give it a moment to settle, then look.
                 try? await Task.sleep(for: .seconds(2))
                 self?.checkShares()
@@ -129,6 +132,13 @@ extension Store {
     private func checked(_ share: NetworkShare, reachable: Bool) {
         let id = share.id, mounted = shareMounts[id] != nil
         guard shares.contains(where: { $0.id == id && $0.auto }), !sharesHeld.contains(id), busy["share:" + id] == nil else { return }
+        if let away = sharesAway[id] {
+            // Its Mac said it was going away. Once that Mac is seen gone, or never went, the
+            // share goes back to following the server.
+            guard !reachable || away.until < Date() else { return }
+            sharesAway[id] = nil
+            if !mounted { shareOffline.insert(id) }
+        }
         shareMissed[id] = reachable ? nil : (shareMissed[id] ?? 0) + 1
         if reachable && mounted { shareSeen.insert(id) }
         if !mounted { shareSeen.remove(id) }
