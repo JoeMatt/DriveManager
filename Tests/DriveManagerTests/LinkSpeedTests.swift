@@ -87,12 +87,18 @@ final class LinkSpeedTests: XCTestCase {
         XCTAssertEqual(f.cause, .hub)
         XCTAssertTrue(f.advice.hasPrefix("VIA Labs USB3.0 Hub tops out at 5 Gb/s."))
 
-        // The drive links to a fast hub at full speed, but the hub reaches the Mac at USB 2.
-        let starved = Hop(id: "hub:2", name: "Dock", linkBps: 480e6, maxBps: 10e9)
+        // The drive links to a fast hub at full speed, but the hub reaches the Mac at half of it.
+        let starved = Hop(id: "hub:2", name: "Dock", linkBps: 5e9, maxBps: 10e9)
         let g = try XCTUnwrap(LinkAdvisor.finding(for: drive(link: 10e9, max: 10e9, hubs: [starved])))
         XCTAssertEqual(g.cause, .hub)
-        XCTAssertEqual(g.linkBps, 480e6)
-        XCTAssertTrue(g.advice.hasPrefix("Dock is linked at 480 Mb/s."))
+        XCTAssertEqual(g.linkBps, 5e9)
+        XCTAssertTrue(g.advice.hasPrefix("Dock is linked at 5 Gb/s."))
+
+        // At USB 2 speed behind a USB 3 hub, the hub's USB 2 half is all that shows: no one piece is blamed.
+        let half = Hop(id: "hub:4", name: "VIA Labs USB2.0 Hub", linkBps: 480e6, maxBps: 5e9)
+        let u = try XCTUnwrap(LinkAdvisor.finding(for: drive(link: 480e6, max: 5e9, hubs: [half])))
+        XCTAssertEqual(u.cause, .cableOrPort)
+        XCTAssertTrue(u.advice.hasPrefix("It reaches the Mac at USB 2 speed through VIA Labs USB2.0 Hub."))
 
         // A fast hub linked fast, and only the drive's own cable is slow.
         let fast = Hop(id: "hub:3", name: "Dock", linkBps: 10e9, maxBps: 10e9)

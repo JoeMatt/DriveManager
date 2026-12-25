@@ -4,6 +4,9 @@
 
 ### Added
 
+- Slow link warning: a USB drive linked slower than its USB interface supports is flagged in the
+  detail pane and the menu bar panel, naming the cable or port, the port, or a hub. Also shown for
+  drives on a paired Mac. `DriveManager --usb-links` prints the figures.
 - Added 18 lifecycle unit tests covering last-window close decisions, first-close answers,
   Dock icon policy, preference persistence, legacy preference handling, prompt reset, and
   preference isolation. Preference tests use unique `UserDefaults` suites rather than app settings.

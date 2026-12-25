@@ -204,7 +204,11 @@ enum LinkAdvisor {
 
         var cause = LinkFinding.Cause.cableOrPort
         var advice: String
-        if !link.isDrive, let m = link.endMax, m <= ceiling {
+        if ceiling < 5e9, links.count > 1, own < 5e9 {
+            // A USB 3 hub shows a drive at USB 2 speed its USB 2 half, which is always 480 Mb/s,
+            // so the slow piece can be the drive's cable, the hub's cable or the hub.
+            advice = "It reaches the Mac at USB 2 speed through \(links[links.count - 2].name). Try another cable on the drive, then on the hub, or plug the drive straight into the Mac."
+        } else if !link.isDrive, let m = link.endMax, m <= ceiling {
             cause = .hub
             advice = "\(link.name) tops out at \(at). Plug the drive straight into the Mac, or use a faster hub."
         } else if k > 0, let m = upMax, m <= ceiling {
