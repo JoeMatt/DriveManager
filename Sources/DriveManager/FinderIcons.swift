@@ -127,16 +127,22 @@ enum FinderIconRules {
     }
 
     /// Why this volume's icon is not written now, or nil.
-    static func block(volume v: Volume, device d: Device, failing: Bool, writable: Bool) -> String? {
+    static func block(volume v: Volume, device d: Device, failing: Bool, writable: Bool, timeMachine: Bool = false) -> String? {
         guard d.connected else { return "Not plugged in." }
         guard let mount = v.mount else { return "Not mounted. The icon is drawn when the volume is mounted." }
         if mount == "/" || mount == "/System/Volumes/Data" { return "The startup volume keeps its own icon." }
-        if v.roles.contains("Backup") { return "Time Machine volumes are left alone." }
+        if v.roles.contains("Backup") || timeMachine { return "Time Machine volumes are left alone." }
         if d.bus == diskImageBus { return "Disk images are left alone." }
         guard fileSystems.contains(v.fs) else { return "\(v.fs) volumes cannot carry a custom icon." }
         guard writable else { return "Read-only. The icon is a file on the volume, so it cannot be written." }
         if failing { return "This drive is flagged as failing; not writing to it." }
         return nil
+    }
+
+    /// True for an HFS+ Time Machine destination, which has no APFS role to go by: it holds the
+    /// backup database at its root.
+    static func timeMachine(_ mount: String) -> Bool {
+        FileManager.default.fileExists(atPath: (mount as NSString).appendingPathComponent("Backups.backupdb"))
     }
 
     static func writable(_ mount: String) -> Bool {
@@ -422,7 +428,12 @@ enum FinderIconWriter {
     static func remove(mount: String, expecting: String, backup: URL?) -> Outcome {
         guard let current = try? Data(contentsOf: file(mount)) else { return .changedOutside }
         guard FinderIconFiles.hash(current) == expecting else { return .changedOutside }
-        if let backup, let original = try? Data(contentsOf: backup) {
+        if let backup {
+            // The volume had its own icon. If the copy cannot be read, keep everything as it is
+            // so this can be tried again, rather than clearing the icon and forgetting the copy.
+            guard let original = try? Data(contentsOf: backup) else {
+                return .failed("The copy of the volume's own icon could not be read, so the icon was left as it is.")
+            }
             // setIcon sets the flag and tells Finder; the original bytes then replace its re-encoding.
             guard let image = NSImage(data: original), NSWorkspace.shared.setIcon(image, forFile: mount, options: []) else {
                 return .failed("Could not put the volume's own icon back.")
@@ -468,7 +479,8 @@ extension Store {
     func iconBlock(_ v: Volume, on d: Device) -> String? {
         if let machine = v.machine { return group(machine)?.inventory.iconBlocks?[v.key] }
         return FinderIconRules.block(volume: v, device: d, failing: FinderIconRules.failing(d, note(d)),
-                                     writable: v.mount.map(FinderIconRules.writable) ?? false)
+                                     writable: v.mount.map(FinderIconRules.writable) ?? false,
+                                     timeMachine: v.mount.map(FinderIconRules.timeMachine) ?? false)
     }
 
     /// The last thing that went wrong with this volume's icon, if anything.
@@ -771,6 +783,9 @@ enum FinderIconSamples {
         check("clearing the icon", NSWorkspace.shared.setIcon(nil, forFile: mount, options: []))
         if case .written(let h, let backedUp) = FinderIconWriter.write(first, mount: mount, expecting: nil, backup: backup) {
             check("a volume with no icon of its own has nothing to keep", !backedUp)
+            var kept = false
+            if case .failed = FinderIconWriter.remove(mount: mount, expecting: h, backup: backup.appendingPathExtension("missing")) { kept = true }
+            check("a lost copy of the volume's own icon leaves the icon in place", kept && (try? Data(contentsOf: file)).map(FinderIconFiles.hash) == h)
             check("turning it off succeeds", FinderIconWriter.remove(mount: mount, expecting: h, backup: nil) == .removed)
             check("the icon file is gone", !FileManager.default.fileExists(atPath: file.path))
         } else { check("write to a volume with no icon", false) }

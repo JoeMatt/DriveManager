@@ -87,6 +87,15 @@ final class FinderIconTests: XCTestCase {
         XCTAssertEqual(block(volume, writable: false)?.hasPrefix("Read-only"), true)
         XCTAssertEqual(block(volume, failing: true)?.contains("failing"), true)
         XCTAssertNotNil(block(volume, device(bus: diskImageBus)))
+        // An HFS+ Time Machine destination has no role; it is known by its backup database.
+        v = volume; v.fs = "HFS+"
+        XCTAssertEqual(FinderIconRules.block(volume: v, device: device(), failing: false, writable: true, timeMachine: true)?.contains("Time Machine"), true)
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("finder-icon-tm-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder.appendingPathComponent("Backups.backupdb"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        XCTAssertTrue(FinderIconRules.timeMachine(folder.path))
+        XCTAssertFalse(FinderIconRules.timeMachine(folder.appendingPathComponent("Backups.backupdb").path))
     }
 
     func testAPairedMacOnAnOlderVersionSendsNoIconSettings() throws {
