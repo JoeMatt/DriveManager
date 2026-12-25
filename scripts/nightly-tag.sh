@@ -10,6 +10,12 @@ say() { echo "$*" >&2; }
 last="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
 [ -n "$last" ] || last=v0.0.0
 if [ "$last" != v0.0.0 ] && [ "$(git rev-list --count "$last..HEAD")" = 0 ]; then
+  # A release build that failed leaves a tag with no release. Build that tag again.
+  if [ -z "${DRY_RUN:-}" ] && ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$last" >/dev/null 2>&1; then
+    say "$last has no published release. Starting its release build again."
+    echo "tag=$last" >> "$GITHUB_OUTPUT"
+    exit 0
+  fi
   say "No commits since $last. Nothing to release."
   exit 0
 fi

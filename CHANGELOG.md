@@ -14,6 +14,8 @@
 
 ### Fixed
 
+- Fixed nightly releases failing at the publish step since 0.1.3, which left the update feed on
+  0.1.2. The nightly run now also rebuilds a tag whose release never published.
 - Fixed the Swift 6 actor-isolation compatibility warning in `MenuBarMode` by marking the
   termination callback `@Sendable` while retaining main-actor execution.
 
