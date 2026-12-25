@@ -29,6 +29,32 @@ jobs:
           path: build/release/DriveManager-*.dmg
           if-no-files-found: error
           retention-days: 14
+      # Live Finder icons: draw the samples, then set, update and remove an icon on a scratch
+      # volume of each file system, which also checks that a volume's own icon comes back.
+      - name: Draw sample Finder icons and write them to scratch volumes
+        run: |
+          set -euo pipefail
+          binary="build/Drive Manager.app/Contents/MacOS/DriveManager"
+          out="$RUNNER_TEMP/finder-icons"
+          mkdir -p "$out"
+          "$binary" --finder-icon-samples "$out"
+          for fs in APFS HFS+ ExFAT; do
+            image="$RUNNER_TEMP/icon-test-$fs.dmg"
+            mount="$RUNNER_TEMP/icon-test-$fs"
+            hdiutil create -size 200m -fs "$fs" -volname IconTest "$image" > /dev/null
+            hdiutil attach "$image" -nobrowse -mountpoint "$mount" > /dev/null
+            echo "== $fs"
+            "$binary" --finder-icon-test "$mount" "$out/$fs.icns"
+            hdiutil detach "$mount" > /dev/null
+          done
+          iconutil --convert iconset "$out/APFS.icns" --output "$out/APFS.iconset"
+          ls -l "$out" "$out/APFS.iconset"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finder-icon-samples
+          path: ${{ runner.temp }}/finder-icons
+          if-no-files-found: error
+          retention-days: 14
 
   # GitHub's Intel runner: the unit tests and the app's own inventory scan run natively on
   # x86_64. This runner image is due to be retired in fall 2027; drop the job then.

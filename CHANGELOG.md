@@ -4,6 +4,11 @@
 
 ### Added
 
+- Added live Finder icons: a per-volume setting that draws the volume's icon in Finder with
+  the hardware photo, free space, tags, connection type, link speed, measured speed and health,
+  at every size up to 1024 pixels, and redraws it when those change. Off by default. A volume's
+  own icon is kept and restored, an icon changed elsewhere is left alone, and read-only, startup,
+  Time Machine and failing volumes are never written to. Works for volumes on a paired Mac.
 - Added 18 lifecycle unit tests covering last-window close decisions, first-close answers,
   Dock icon policy, preference persistence, legacy preference handling, prompt reset, and
   preference isolation. Preference tests use unique `UserDefaults` suites rather than app settings.

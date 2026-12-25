@@ -17,6 +17,7 @@ menu to check immediately.
 - Live: updates when a drive is plugged in or unplugged, and names it by nickname.
 - Tags on drives and volumes, a search box, and a "Tag" lens.
 - Mount, unmount and eject (never forced: a busy volume refuses).
+- Live Finder icons: a volume's icon in Finder can show the drive's photo, free space, tags, connection and speed (see below).
 - Speed test: writes a 2 GB temporary file, reads it back, removes it, and stores the result.
 - Copy tab: copy and verify folders between drives (see below).
 - SMART health from `usbsmart` and bay, alert and history data from `drobo`, when those apps are installed.
@@ -45,6 +46,37 @@ Turning off the menu-bar item makes closing the last window quit the app, and di
 close-behavior submenu. These settings govern the last window closing, not an explicit Quit command.
 The close handler does not currently check for active copies or benchmarks before allowing the
 app to quit; let those operations finish before choosing a close action that quits.
+
+## Live Finder icons
+
+Select a drive and, under a volume, turn on **Live Finder icon**. Drive Manager then draws that
+volume's icon in Finder and redraws it when what it shows changes. Each volume has its own choices:
+
+- **Photo of the hardware**: your own photo or the bundled product shot, otherwise a drawn drive.
+- **Free space**: a bar of how full the volume is, and how much is free.
+- **Tags**: the drive's and the volume's tags, as pills.
+- **Connection type** and **Link speed**: for example USB 10 Gb/s.
+- **Measured speed**: the read speed from the last speed test.
+- **Health**: a green, amber or red border and light.
+
+The icon is made at every size Finder uses, up to 1024 pixels. The smallest sizes show the picture
+and the space bar only, the middle sizes add the free space in large type, and the largest show
+everything that is turned on.
+
+A volume's icon is a small file on the volume itself (`.VolumeIcon.icns`), so this writes to the
+volume. It is off until you turn it on, one volume at a time, and:
+
+- An icon the volume already had is kept in `~/Library/Application Support/DriveManager/finder-icons/`
+  and put back, byte for byte, when you turn the setting off.
+- If something else changes the icon afterwards, Drive Manager leaves it alone and turns its
+  setting off for that volume. DroboDriverKit's own volume icons count as something else.
+- Nothing is written to a read-only volume, the startup volume, a Time Machine volume, a disk
+  image, a file system other than APFS, HFS+, exFAT or FAT, or a drive flagged as failing.
+- A new tag, nickname or choice is drawn within seconds. A change of free space or health alone
+  is written at most once every ten minutes.
+
+For a volume on a paired Mac the setting is sent to that Mac, which draws and writes the icon
+itself, with the photos it has. Both Macs need a version with this feature.
 
 ## Copy
 

@@ -185,6 +185,7 @@ struct NotesFile: Codable {
     var volumeTags: [String: [String]]?   // keyed by Volume.key
     var noAutoMount: [String]?            // Volume.key of volumes that must not mount by themselves
     var shares: [NetworkShare]?
+    var volumeIcons: [String: VolumeIconSettings]?   // live Finder icons, keyed by Volume.key (FinderIcons.swift)
 
     mutating func removeLegacyDiskImages() {
         // Older scans saved disk images without an interconnect under their fallback disk key.

@@ -330,6 +330,9 @@ struct DetailPanel: View {
                                     Button(store.busy[v.busyKey] ?? (v.mount == nil ? "Mount" : "Unmount")) { store.mount(v, v.mount == nil) }.controlSize(.small).disabled(store.busy[v.busyKey] != nil)
                                 }
                             }
+                            if device.connected && v.mount != "/" && v.mount != "/System/Volumes/Data" && device.bus != diskImageBus {
+                                FinderIconControls(device: device, volume: v)
+                            }
                         }.font(.system(size: 11, design: .monospaced)).padding(.vertical, 3)
                     }
                 }

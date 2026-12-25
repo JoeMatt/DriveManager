@@ -3,7 +3,7 @@ import SwiftUI
 import IOKit
 
 /// Drawn icons for hardware that has no product photo.
-enum GenericIcon { case hdd, nvme, sataSSD, stick, ilok, elicenser
+enum GenericIcon: String, Codable { case hdd, nvme, sataSSD, stick, ilok, elicenser
 
     static func of(_ d: Device) -> GenericIcon {
         let m = d.model.lowercased()

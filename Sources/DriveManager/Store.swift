@@ -77,6 +77,13 @@ final class Store: ObservableObject {
     /// Sends a request to a paired Mac. Set by RemoteCoordinator.
     var remoteRequest: ((_ machine: String, _ method: String, _ body: Data) async throws -> Data)?
     var remoteRefresh: (() -> Void)?
+    /// Live Finder icons (FinderIcons.swift): what was written to each volume, what is being
+    /// written now, when to try again after a failure, and the last failure to show.
+    var iconRecords = FinderIconFiles.load()
+    var iconWriting: Set<String> = []
+    var iconRetry: [String: Date] = [:]
+    var iconsPending: Task<Void, Never>?
+    @Published var iconStatus: [String: String] = [:]
 
     /// Devices matching the search box (name, model, tag, volume name).
     var visible: [Device] {
@@ -150,6 +157,7 @@ final class Store: ObservableObject {
         all[v.key] = tags.isEmpty ? nil : tags
         file.volumeTags = all
         save()
+        updateFinderIconsSoon()
     }
 
     /// The device and volume a path lives on.
@@ -363,6 +371,7 @@ final class Store: ObservableObject {
         change(&n)
         file.notes[id] = n
         save()
+        updateFinderIconsSoon()
     }
 
     func forget(_ id: String) {
@@ -435,6 +444,7 @@ final class Store: ObservableObject {
         if loading { unmountAtStartUp(live) }
         loading = false
         save()
+        updateFinderIcons()
     }
 
     private func watch() {
