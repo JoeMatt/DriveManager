@@ -155,7 +155,13 @@ extension Store {
     func letGo(_ notice: RemoteLeaving, of machine: String) async -> [String] {
         let seconds = min(max(notice.seconds, 5), 600)
         let deadline = Date().addingTimeInterval(TimeInterval(seconds))
-        let mine = shares.filter { ShareHosts.matches($0.url, names: notice.names) }
+        // Shares from that Mac that were mounted some other way, such as in Finder, go too: they
+        // stop working when it restarts. They are not on the list, so they are not mounted again.
+        let listed = Set(shares.map(\.id))
+        let mountedNow = await Task.detached { NetworkShares.mounted() }.value
+        let others = mountedNow.keys.filter { !listed.contains($0) && ShareHosts.matches($0, names: notice.names) }.sorted()
+        defer { for id in others { sharesAway[id] = nil } }
+        let mine = shares.filter { ShareHosts.matches($0.url, names: notice.names) } + others.map { NetworkShare(url: $0, auto: false) }
         guard !mine.isEmpty else { return [] }
         // Held back until the other Mac is seen to go down, or for five minutes if it never does.
         for share in mine { sharesAway[share.id] = ShareAway(notice: notice.id, until: deadline.addingTimeInterval(300)) }
