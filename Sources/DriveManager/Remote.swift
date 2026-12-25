@@ -30,7 +30,7 @@ struct RemoteInventory: Codable {
             d.machine = machine
             d.machineName = name
             d.volumes = d.volumes.map { var v = $0; v.machine = machine; return v }
-            d.route = [Hop(id: "mac:" + machine, name: name)] + d.route.map { Hop(id: $0.id + "@" + machine, name: $0.name, linkBps: $0.linkBps) }
+            d.route = [Hop(id: "mac:" + machine, name: name)] + d.route.map { var h = $0; h.id += "@" + machine; return h }
             return d
         }
     }

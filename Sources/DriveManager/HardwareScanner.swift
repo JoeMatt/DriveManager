@@ -54,7 +54,12 @@ enum HardwareScanner {
                 let ok = IORegistryEntryGetParentEntry(cur, kIOServicePlane, &parent) == KERN_SUCCESS
                 IOObjectRelease(cur)
                 guard ok, parent != 0 else { cur = 0; break }
-                anc.append(RawAncestor(cls: cls(parent), name: name(parent), props: props(parent)))
+                let c = cls(parent)
+                var p = props(parent)
+                // Two things the registry does not hold as plain properties (see LinkSpeed.swift).
+                if c == "IOUSBHostDevice", let bos = UsbCapability.read(parent, props: p) { p[UsbCapability.bosKey] = bos }
+                if let path = p["UsbIOPort"] as? String, let max = UsbCapability.portMaxBps(path: path) { p[UsbCapability.portMaxKey] = max }
+                anc.append(RawAncestor(cls: c, name: name(parent), props: p))
                 cur = parent
             }
             if cur != 0 { IOObjectRelease(cur) }
@@ -100,11 +105,13 @@ enum HardwareScanner {
             var model = (chars["Product Name"] as? String ?? d.mediaName).trimmingCharacters(in: .whitespaces)
             var serial: String?
             var link: Double?
+            var maxLink: Double?
             var bus = inter
             if let u = usb.first {
                 serial = u.props["USB Serial Number"] as? String
                 vendor = (u.props["USB Vendor Name"] as? String) ?? vendor
                 link = (u.props["UsbLinkSpeed"] as? NSNumber)?.doubleValue
+                maxLink = (u.props[UsbCapability.bosKey] as? Data).flatMap(UsbCapability.maxBps(bos:))
                 let loc = (u.props["locationID"] as? NSNumber)?.intValue ?? 0
                 key = (serial.map { !$0.isEmpty && $0 != "Not Provided" } ?? false) ? "usb:\(vendor):\(serial!)" : "usb:\(vendor):\(model):loc\(loc)"
                 bus = "USB"
@@ -135,6 +142,7 @@ enum HardwareScanner {
             } else {
                 route.append(Hop(id: "port:other", name: "Other", linkBps: nil))
             }
+            if bus == "USB" { route[0].maxBps = d.ancestors.lazy.compactMap { $0.props[UsbCapability.portMaxKey] as? Double }.first }
             for sw in d.ancestors.reversed() where sw.cls.contains("IOThunderboltSwitch") {
                 guard let depth = (sw.props["Depth"] as? NSNumber)?.intValue, depth > 0 else { continue }
                 let n = [sw.props["Device Vendor Name"] as? String, sw.props["Device Model Name"] as? String].compactMap { $0 }.joined(separator: " ")
@@ -147,7 +155,8 @@ enum HardwareScanner {
                 let builtIn = v == "Apple" || v == "Apple Inc."
                 let viaTB = route.first?.id.hasPrefix("port:tb") == true && route.count == 1
                 route.append(Hop(id: "hub:\(loc)", name: builtIn ? "Built-in USB hub" : viaTB ? "Thunderbolt hub (USB side)" : "\(v) \(n)".trimmingCharacters(in: .whitespaces),
-                                 linkBps: (hub.props["UsbLinkSpeed"] as? NSNumber)?.doubleValue))
+                                 linkBps: (hub.props["UsbLinkSpeed"] as? NSNumber)?.doubleValue,
+                                 maxBps: (hub.props[UsbCapability.bosKey] as? Data).flatMap(UsbCapability.maxBps(bos:))))
             }
 
             let medium = chars["Medium Type"] as? String ?? d.ancestors.lazy.compactMap { $0.props["Medium Type"] as? String }.first
@@ -158,7 +167,7 @@ enum HardwareScanner {
                 byKey[key] = e
             } else {
                 order.append(key)
-                byKey[key] = Device(id: key, model: model, vendor: vendor, serial: serial, media: media, bus: bus, linkBps: link,
+                byKey[key] = Device(id: key, model: model, vendor: vendor, serial: serial, media: media, bus: bus, linkBps: link, maxLinkBps: maxLink,
                                     size: d.size, disks: [d.bsd], volumes: [], route: route)
             }
         }
