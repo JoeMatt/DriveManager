@@ -94,6 +94,41 @@ enum UsbCapability {
         return Data(all)
     }
 
+    /// One line per USB device on this Mac, drive or not: the speed it is linked at, what it says it
+    /// supports and what the Mac's port can do. For `DriveManager --usb-links`.
+    static func report() -> [String] {
+        var it: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUSBHostDevice"), &it) == KERN_SUCCESS else { return [] }
+        defer { IOObjectRelease(it) }
+        func props(_ e: io_registry_entry_t) -> [String: Any] {
+            var u: Unmanaged<CFMutableDictionary>?
+            guard IORegistryEntryCreateCFProperties(e, &u, kCFAllocatorDefault, 0) == KERN_SUCCESS else { return [:] }
+            return (u?.takeRetainedValue() as? [String: Any]) ?? [:]
+        }
+        var out: [String] = []
+        while case let dev = IOIteratorNext(it), dev != 0 {
+            defer { IOObjectRelease(dev) }
+            let p = props(dev)
+            var portMax: Double?
+            var cur = dev
+            IOObjectRetain(cur)
+            for _ in 0..<16 {
+                var parent: io_registry_entry_t = 0
+                let ok = IORegistryEntryGetParentEntry(cur, kIOServicePlane, &parent) == KERN_SUCCESS
+                IOObjectRelease(cur)
+                guard ok, parent != 0 else { cur = 0; break }
+                cur = parent
+                if let path = props(parent)["UsbIOPort"] as? String { portMax = portMaxBps(path: path); break }
+            }
+            if cur != 0 { IOObjectRelease(cur) }
+            let name = p["USB Product Name"] as? String ?? "USB device"
+            let link = fmtLink((p["UsbLinkSpeed"] as? NSNumber)?.doubleValue) ?? "?"
+            let can = read(dev, props: p).flatMap { maxBps(bos: $0) }
+            out.append("\(name): linked at \(link), supports \(fmtLink(can) ?? "not stated"), Mac port \(fmtLink(portMax) ?? "not stated")")
+        }
+        return out
+    }
+
     /// The fastest USB speed a Mac's own USB-C port can signal, from the port's entry in the
     /// registry (Apple silicon). Nil where the Mac does not say, such as USB-A ports and Intel Macs.
     static func portMaxBps(path: String) -> Double? {
