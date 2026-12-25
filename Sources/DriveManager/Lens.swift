@@ -86,7 +86,7 @@ extension Device {
     func health(_ n: Note) -> Color {
         if !connected { return Palette.off }
         if !alerts.isEmpty || bays.contains(where: { !$0.ok }) || n.role == .retire || (smart ?? []).contains(where: { $0.verdict == "failed" || !$0.issues.isEmpty }) { return Palette.bad }
-        if n.role == .attention || (smart ?? []).contains(where: { !$0.concerns.isEmpty }) || volumes.contains(where: { v in v.used.map { v.size > 0 && Double($0) / Double(v.size) > 0.9 } ?? false }) { return Palette.warn }
+        if n.role == .attention || LinkAdvisor.finding(for: self, note: n)?.confirmed == true || (smart ?? []).contains(where: { !$0.concerns.isEmpty }) || volumes.contains(where: { v in v.used.map { v.size > 0 && Double($0) / Double(v.size) > 0.9 } ?? false }) { return Palette.warn }
         return Palette.ok
     }
 }

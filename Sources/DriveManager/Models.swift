@@ -5,6 +5,8 @@ struct Hop: Codable, Hashable, Identifiable {
     var id: String
     var name: String
     var linkBps: Double?
+    /// The fastest link this port or hub says it can run, when it says. Nil means not known.
+    var maxBps: Double? = nil
 }
 
 struct Volume: Codable, Hashable, Identifiable {
@@ -124,6 +126,9 @@ struct Device: Codable, Hashable, Identifiable {
     var media: String         // SSD, HDD, ?
     var bus: String           // Internal, Thunderbolt, USB, SCSI
     var linkBps: Double?
+    /// The fastest USB speed the drive's own USB interface says it supports (see LinkSpeed.swift).
+    /// It describes the enclosure's bridge chip, not the disk inside. Nil means not known.
+    var maxLinkBps: Double? = nil
     var size: Int64
     var usedOverride: Int64?
     var disks: [String]
