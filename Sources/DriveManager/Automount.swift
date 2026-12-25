@@ -72,6 +72,22 @@ enum NetworkShares {
         return c.url
     }
 
+    /// A server's address with no share, such as smb://studio.local, or nil.
+    static func parseServer(_ typed: String) -> URL? {
+        let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let c = URLComponents(string: t), let scheme = c.scheme?.lowercased(), schemes.contains(scheme),
+              let host = c.host, !host.isEmpty, c.path.isEmpty || c.path == "/", c.password == nil else { return nil }
+        return c.url
+    }
+
+    static func defaultPort(_ scheme: String) -> Int {
+        switch scheme.lowercased() {
+        case "afp": 548
+        case "nfs": 2049
+        default: 445
+        }
+    }
+
     /// One spelling per share: lowercase scheme and server, no user name, no trailing slash. The
     /// path keeps its case (NFS exports differ by it) and a port that was typed is kept.
     static func key(_ address: String) -> String {
@@ -95,12 +111,36 @@ enum NetworkShares {
     /// Mounts a share, using a password saved in the keychain. With `askUser` macOS may show its
     /// own sign-in window. Blocks until done. Returns nil on success, or why it failed.
     static func mount(_ url: URL, askUser: Bool) -> String? {
+        problem(run(url, askUser: askUser).code, askUser: askUser)
+    }
+
+    /// Opens a server with no share named. macOS shows its sign-in window, then its own list of
+    /// the server's shares to pick from, and mounts the ones picked. Blocks until done. Returns
+    /// the address of each share it mounted, and why it failed when it did.
+    static func choose(on server: URL) -> (added: [String], problem: String?) {
+        let (code, paths) = run(server, askUser: true)
+        return (paths.compactMap(address(ofVolumeAt:)), problem(code, askUser: true))
+    }
+
+    /// The address that mounts the network volume at `path` again, without a password.
+    static func address(ofVolumeAt path: String) -> String? {
+        guard let v = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeURLForRemountingKey, .volumeIsLocalKey]),
+              v.volumeIsLocal == false, let remount = v.volumeURLForRemounting,
+              var c = URLComponents(url: remount, resolvingAgainstBaseURL: false) else { return nil }
+        c.password = nil
+        return c.url.flatMap { parse($0.absoluteString) }?.absoluteString
+    }
+
+    private static func run(_ url: URL, askUser: Bool) -> (code: Int32, paths: [String]) {
         let open = NSMutableDictionary(), options = NSMutableDictionary()
         open["UIOption"] = askUser ? "AllowUI" : "NoUI"       // kNAUIOptionKey
         options["SoftMount"] = true                            // kNetFSSoftMountKey: a dead server gives errors, not hangs
         var points: Unmanaged<CFArray>?
         let rc = NetFSMountURLSync(url as CFURL, nil, nil, nil, open as CFMutableDictionary, options as CFMutableDictionary, &points)
-        points?.release()
+        return (rc, (points?.takeRetainedValue() as? [String]) ?? [])
+    }
+
+    private static func problem(_ rc: Int32, askUser: Bool) -> String? {
         switch rc {
         case 0, EEXIST: return nil
         case EAUTH, EACCES, EPERM: return askUser ? "The server refused the sign-in." : "Needs a sign-in. Press Mount once and save the password in your keychain."
@@ -116,13 +156,38 @@ extension Store {
 
     /// Returns why the address was not added, or nil.
     func addShare(_ typed: String) -> String? {
-        guard let url = NetworkShares.parse(typed) else { return "Use an address like smb://server/share, afp://server/share or nfs://server/path, without a password." }
+        guard let url = NetworkShares.parse(typed) else { return "Use an address like smb://server/share, afp://server/share or nfs://server/path, without a password. Use smb://server alone to pick from its shares." }
         let share = NetworkShare(url: url.absoluteString)
         guard !shares.contains(where: { $0.id == share.id }) else { return "That share is already in the list." }
         file.shares = shares + [share]
         saveFile()
         mountShare(share, askUser: true)
         return nil
+    }
+
+    /// Lets the user pick shares on a server in macOS's own window, and keeps the ones picked.
+    func chooseShares(on server: URL, named name: String) {
+        let key = "server:" + NetworkShares.key(server.absoluteString)
+        guard busy[key] == nil else { return }
+        busy[key] = "Waiting for you to pick shares"
+        Task.detached(priority: .userInitiated) {
+            let (added, problem) = NetworkShares.choose(on: server)
+            let mounts = NetworkShares.mounted()
+            await MainActor.run {
+                self.busy[key] = nil
+                self.shareMounts = mounts
+                var fresh = 0
+                for address in added {
+                    let share = NetworkShare(url: address)
+                    guard !self.shares.contains(where: { $0.id == share.id }) else { continue }
+                    self.file.shares = self.shares + [share]
+                    fresh += 1
+                }
+                if fresh > 0 { self.saveFile() }
+                if let problem, problem != "Cancelled." { self.message = "\(name): \(problem)" }
+                else if fresh == 0 && !added.isEmpty { self.message = "Those shares on \(name) are already in the list." }
+            }
+        }
     }
 
     func removeShare(_ share: NetworkShare) {
@@ -192,6 +257,7 @@ struct MountSettingsView: View {
     @State private var address = ""
     @State private var problem: String?
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
+    @StateObject private var browser = ShareBrowser()
 
     var body: some View {
         Form {
@@ -231,16 +297,43 @@ struct MountSettingsView: View {
                     TextField("smb://server/share", text: $address).onSubmit(add)
                     Button("Add", action: add).disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                Text("SMB, AFP and NFS addresses. Passwords are never stored here: macOS asks once and keeps them in your keychain.")
+                Text("SMB, AFP and NFS addresses. A server with no share, like smb://server, lets you pick from its shares. Passwords are never stored here: macOS asks once and keeps them in your keychain.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Servers on this network") {
+                if browser.hosts.isEmpty {
+                    Text("Looking for file servers…").foregroundStyle(.secondary)
+                }
+                ForEach(browser.hosts) { host in
+                    let key = "server:" + NetworkShares.key(host.url?.absoluteString ?? host.id)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(host.name).lineLimit(1)
+                            Text(store.busy[key] ?? "\(host.scheme.uppercased()) · \(host.host)").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Choose Shares…") { if let url = host.url { store.chooseShares(on: url, named: host.name) } }
+                            .disabled(store.busy[key] != nil || host.url == nil)
+                            .help("Sign in and pick which of this server's shares to keep mounted")
+                    }
+                }
+                Text("Servers that announce themselves with Bonjour. macOS asks you to sign in and shows the server's shares; the ones you pick are mounted and added above.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
         }
         .formStyle(.grouped)
+        .onAppear { browser.start() }
+        .onDisappear { browser.stop() }
     }
 
     private func add() {
-        problem = store.addShare(address)
+        if let server = NetworkShares.parseServer(address) {
+            store.chooseShares(on: server, named: server.host ?? address)
+            problem = nil
+        } else {
+            problem = store.addShare(address)
+        }
         if problem == nil { address = "" }
     }
 }
