@@ -190,6 +190,8 @@ struct NotesFile: Codable {
     var volumeTags: [String: [String]]?   // keyed by Volume.key
     var noAutoMount: [String]?            // Volume.key of volumes that must not mount by themselves
     var shares: [NetworkShare]?
+    var unmountLostShares: Bool?          // nil means yes: unmount an automatic share whose server went away
+    var forceLostShares: Bool?            // nil means no: a lost share with files open stays mounted
 
     mutating func removeLegacyDiskImages() {
         // Older scans saved disk images without an interconnect under their fallback disk key.

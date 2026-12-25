@@ -75,6 +75,26 @@ are saved on the Mac the drive is plugged into, which also makes every check its
 Remote management is off until you turn it on, and only paired Macs can connect. Pairing is shared
 with the other apps that use [DriveLink](https://github.com/JoeMatt/drivelink).
 
+## Network shares
+
+Settings → Mounting keeps a list of SMB, AFP and NFS shares that Drive Manager mounts for you.
+Nothing here has been run on a real network yet.
+
+- **Finding them.** "Servers on this network" lists the file servers that announce themselves with
+  Bonjour. **Choose Shares…** opens macOS's own sign-in and share list; what you pick is mounted and
+  added. Typing `smb://server` with no share does the same. Passwords stay in your keychain.
+- **Following the network.** A share marked Automatic is checked every 20 seconds and whenever the
+  network changes. When its server has not answered for about a minute the share is unmounted, and
+  it is mounted again as soon as the server answers. A lost share with files open stays mounted
+  unless you turn on "Even when files on them are open".
+- **Restarting the Mac that has the drives.** When that Mac restarts or shuts down from the Apple
+  menu, Drive Manager on it tells the paired Macs connected to it (see above). Each unmounts that
+  Mac's shares, waiting while files are open, and answers; the restart goes ahead when all have
+  answered or after 20 seconds. This needs Drive Manager's Dock icon showing on that Mac, because
+  macOS closes apps without one at once. For any other restart, such as one from Terminal, press
+  **Ask Now** in Settings → Mounting first. A server without Drive Manager, such as a NAS, cannot
+  send the notice; its shares are still unmounted and remounted by the network check.
+
 ## Build and run
 
     ./build.sh --open
