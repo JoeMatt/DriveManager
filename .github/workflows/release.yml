@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a tag vX.Y.Z (or running this by hand with a version) tests, builds and publishes a
-# GitHub release with a DMG, a ZIP and SHA256SUMS.txt for Apple silicon.
+# GitHub release with a DMG, a ZIP and SHA256SUMS.txt. The build is universal: Apple silicon and Intel.
 #
 # With these secrets, the same names drobo-driverkit and usbsmart use, the app and DMG are
 # signed with Developer ID and notarized by Apple:
@@ -107,7 +107,7 @@ jobs:
           curl -fsSL https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz -o "$tools/Sparkle-2.10.1.tar.xz"
           (cd "$tools" && echo '1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27  Sparkle-2.10.1.tar.xz' | shasum -a 256 -c -)
           tar -xf "$tools/Sparkle-2.10.1.tar.xz" -C "$tools" bin/sign_update
-          archive="build/release/DriveManager-$VERSION-arm64.zip"
+          archive="build/release/DriveManager-$VERSION-universal.zip"
           signer="$tools/bin/sign_update"
           UPDATE_SIGNATURE="$(printf '%s' "$SPARKLE_PRIVATE_KEY" | "$signer" --ed-key-file - -p "$archive")" python3 scripts/appcast.py
           printf '%s' "$SPARKLE_PRIVATE_KEY" | "$signer" --ed-key-file - build/release/appcast.xml
@@ -123,7 +123,7 @@ jobs:
           {
             echo "## Installing"
             echo
-            echo "Download \`DriveManager-$VERSION-arm64.dmg\`, open it and drag Drive Manager into Applications. Apple silicon, macOS 14 or later."
+            echo "Download \`DriveManager-$VERSION-universal.dmg\`, open it and drag Drive Manager into Applications. Apple silicon or Intel, macOS 14 or later."
             echo
             echo "The app and DMG are signed with Developer ID and notarized by Apple. Use \`SHA256SUMS.txt\` to verify the downloads."
             echo "Drive Manager checks for updates automatically. You can also check from the app menu."
@@ -140,7 +140,7 @@ jobs:
       - name: Save release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DriveManager-${{ env.VERSION }}-arm64
+          name: DriveManager-${{ env.VERSION }}-universal
           path: build/release/
           if-no-files-found: error
 

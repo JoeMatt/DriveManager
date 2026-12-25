@@ -88,7 +88,7 @@ need a manual GUI check.
 
 ## Releases
 
-Prebuilt downloads for Apple silicon are on the Releases page. Pushing a tag `vX.Y.Z` (or running the Release workflow with a version) tests, builds, signs with Developer ID, notarizes and publishes a DMG, a ZIP and `SHA256SUMS.txt`. The signing secrets are listed at the top of `.github/workflows/release.yml`; without them the release is signed ad hoc. `VERSION=1.2.3 scripts/package.sh` does the same packaging locally.
+Prebuilt downloads are on the Releases page: one universal build for Apple silicon and Intel Macs, macOS 14 or later. Day-to-day use is on Apple silicon. On Intel, CI runs the unit tests and the `--dump` inventory scan on GitHub's Intel runner; the windows have not been used on an Intel Mac. Pushing a tag `vX.Y.Z` (or running the Release workflow with a version) tests, builds, signs with Developer ID, notarizes and publishes a DMG, a ZIP and `SHA256SUMS.txt`. The signing secrets are listed at the top of `.github/workflows/release.yml`; without them the release is signed ad hoc. `VERSION=1.2.3 scripts/package.sh` does the same packaging locally.
 
 ## Layout
 
@@ -115,5 +115,5 @@ Three Mac storage tools that work together. Each one works alone. Installed toge
 | Tool | What it does | Links |
 | --- | --- | --- |
 | **Drive Manager** | Every drive, the port and hub it is on, its volumes, speed and free space. Verified copies between drives. | [Project page](https://joemattiello.dev/DriveManager/) · [Source](https://github.com/JoeMatt/DriveManager) |
-| **USBSmart** | SMART health, temperature and wear for SATA drives in USB docks on Apple silicon. | [Project page](https://joemattiello.dev/usbsmart/) · [Source](https://github.com/JoeMatt/usbsmart) |
+| **USBSmart** | SMART health, temperature and wear for SATA drives in USB docks on Apple silicon and Intel Macs. | [Project page](https://joemattiello.dev/usbsmart/) · [Source](https://github.com/JoeMatt/usbsmart) |
 | **Drobo DriverKit** | DriverKit driver and dashboard for the Drobo 8D Thunderbolt array on Apple silicon. | [Project page](https://joemattiello.dev/drobo-driverkit/) · [Source](https://github.com/JoeMatt/drobo-driverkit) |

@@ -2,15 +2,23 @@
 # Builds Drive Manager and wraps it in an app bundle. Usage: ./build.sh [--open]
 # Release CI sets VERSION, BUILD_NUMBER and SIGN_IDENTITY (a Developer ID certificate hash or name).
 # Without SIGN_IDENTITY the app is signed ad hoc, which is enough to run it on this Mac.
+# ARCHS picks the slices, for example ARCHS="arm64 x86_64" for the universal release build.
+# Unset, it builds for this Mac only.
 set -e
 cd "$(dirname "$0")"
 VERSION="${VERSION:-0.1}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
-swift build -c release -Xlinker -rpath -Xlinker @executable_path/../Frameworks
+ARCHS="${ARCHS:-$(uname -m)}"
+# One build per architecture, joined with lipo below.
+slices=()
+for arch in ${=ARCHS}; do
+  swift build -c release --arch "$arch" -Xlinker -rpath -Xlinker @executable_path/../Frameworks
+  slices+=(".build/$arch-apple-macosx/release/DriveManager")
+done
 APP="build/Drive Manager.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS"
-cp .build/release/DriveManager "$APP/Contents/MacOS/DriveManager"
+lipo -create "${slices[@]}" -output "$APP/Contents/MacOS/DriveManager"
 mkdir -p "$APP/Contents/Resources"; cp -R Artwork "$APP/Contents/Resources/Artwork"
 mv "$APP/Contents/Resources/Artwork/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 mkdir -p "$APP/Contents/Frameworks"

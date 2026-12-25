@@ -25,7 +25,25 @@ jobs:
         run: VERSION=0.0.0 scripts/package.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: DriveManager-dev-arm64
+          name: DriveManager-dev-universal
           path: build/release/DriveManager-*.dmg
           if-no-files-found: error
           retention-days: 14
+
+  # GitHub's Intel runner: the unit tests and the app's own inventory scan run natively on
+  # x86_64. This runner image is due to be retired in fall 2027; drop the job then.
+  intel:
+    name: Test on an Intel Mac
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: swift test
+      - name: Build and scan
+        run: |
+          set -euo pipefail
+          ./build.sh
+          binary="build/Drive Manager.app/Contents/MacOS/DriveManager"
+          test "$(lipo -archs "$binary")" = x86_64
+          "$binary" --dump > "$RUNNER_TEMP/inventory.json"
+          python3 -m json.tool "$RUNNER_TEMP/inventory.json" > /dev/null
