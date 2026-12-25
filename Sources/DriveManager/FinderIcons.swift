@@ -599,7 +599,10 @@ extension Store {
             iconWriting.remove(key)
             switch outcome {
             case .removed, .changedOutside:
-                // Changed by someone else since: theirs now, so only the record goes.
+                // Changed by someone else since: the icon is theirs now and stays. The copy of
+                // the older icon goes with the record, or a later first write would take it for
+                // the volume's own and put it back over theirs.
+                if outcome == .changedOutside { try? FileManager.default.removeItem(at: FinderIconFiles.backup(key)) }
                 iconRecords[key] = nil
                 FinderIconFiles.save(iconRecords)
                 setIconStatus(key, nil)
