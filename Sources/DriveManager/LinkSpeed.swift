@@ -227,13 +227,19 @@ enum Thunderbolt {
         }
         return out
     }
-    /// The Thunderbolt devices plugged into a port. On a Mac Studio the device is not the port's
-    /// direct child in the registry: another entry sits between them.
-    private static func switches(below e: io_registry_entry_t, levels: Int) -> [io_registry_entry_t] {
-        var out: [io_registry_entry_t] = []
-        for (c, cls) in children(e) {
-            if cls.contains("IOThunderboltSwitch") { out.append(c); continue }
-            if levels > 1 { out += switches(below: c, levels: levels - 1) }
+    /// The Thunderbolt devices plugged into a port, each with the properties of its own end of the
+    /// link. In the registry a device hangs under its upstream port, which hangs under the port
+    /// it is plugged into: Mac port, device's port, device.
+    private static func devices(below port: io_registry_entry_t) -> [(io_registry_entry_t, [String: Any])] {
+        var out: [(io_registry_entry_t, [String: Any])] = []
+        for (c, cls) in children(port) {
+            if cls.contains("IOThunderboltSwitch") { out.append((c, [:])); continue }
+            if cls == "IOThunderboltPort" {
+                let far = props(c)
+                for (g, gcls) in children(c) {
+                    if gcls.contains("IOThunderboltSwitch") { out.append((g, far)) } else { IOObjectRelease(g) }
+                }
+            }
             IOObjectRelease(c)
         }
         return out
@@ -253,16 +259,10 @@ enum Thunderbolt {
                 guard cls == "IOThunderboltPort" else { continue }
                 let pp = props(port)
                 let sock = socket ?? (pp["Socket ID"] as? String).flatMap { Int($0) }
-                for child in switches(below: port, levels: 3) {
+                for (child, far) in devices(below: port) {
                     defer { IOObjectRelease(child) }
                     guard let sock else { continue }
                     let cp = props(child)
-                    // The far end's side of the same link is its upstream port.
-                    var far: [String: Any] = [:]
-                    for (up, ucls) in children(child) {
-                        if ucls == "IOThunderboltPort" { let u = props(up); if int(u["Port Number"]) == int(cp["Upstream Port Number"]) { far = u } }
-                        IOObjectRelease(up)
-                    }
                     let near = maxBps(speeds: int(pp["Supported Link Speed"]) ?? 0, widths: int(pp["Supported Link Width"]) ?? 0)
                     let farMax = maxBps(speeds: int(far["Supported Link Speed"]) ?? 0, widths: int(far["Supported Link Width"]) ?? 0)
                     // "Link Bandwidth" counts in units of 100 Mb/s: 400 is 40 Gb/s.
