@@ -20,6 +20,9 @@ enum Main {
         if CommandLine.arguments.contains("--usb-links") {
             // DriveManager --usb-links: what each USB device is linked at and supports, then any drive held back
             UsbCapability.report().forEach { print($0) }
+            for (port, nodes) in Thunderbolt.scan().sorted(by: { $0.key < $1.key }) {
+                for n in nodes { print("Thunderbolt port \(port): \(n.link.name) linked at \(fmtLink(n.link.linkBps) ?? "?"), both ends support \(fmtLink(n.link.maxBps) ?? "not stated")") }
+            }
             for d in Scanner.scan() { if let f = LinkAdvisor.finding(for: d) { print("▲ \(d.model): \(f.title). \(f.advice)") } }
             return
         }

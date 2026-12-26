@@ -145,10 +145,14 @@ A USB drive says what speed it is linked at and, separately, the fastest speed i
 supports. When the first is lower, the drive's detail pane and the menu bar panel say so and name
 what holds it back:
 
-- **The cable or the port.** The Mac can't tell these two apart. Where the Mac's own port says it
-  can go faster (USB-C ports on Apple silicon), the cable is named first.
-- **The port**, when the Mac's port says it tops out at the speed in use.
+- **The cable**, when the cable in the Mac's USB-C port has a chip (an e-marker) that says it is
+  rated no faster than the link. A USB 2 charging cable is caught this way.
+- **The cable or the port**, when the cable has no chip. The Mac can't tell these two apart. A
+  cable whose chip says it is rated faster is cleared, and the advice moves to the port.
 - **A hub**, when a hub on the way is the slowest link.
+
+Thunderbolt and USB4 links are checked too: each link from the Mac to a drive, through any hub or
+dock, is compared with what both of its ends say they support.
 
 What it does not claim:
 
@@ -158,10 +162,13 @@ What it does not claim:
 - A drive that does not state its speeds is not flagged. No table of rated speeds by model is used.
 - 20 Gb/s (USB 3.2 Gen 2x2) drives report 10 Gb/s per lane and Macs link them at 10 Gb/s, so they
   are not flagged.
-- Thunderbolt and USB4 links, and the e-marker chip in a cable, are not read yet.
+- What the Mac's own port can do is not read: the registry value that looked like it is not that.
+- A cable's chip gives its USB rating. A Thunderbolt 3 cable can say 10 Gb/s there and carry
+  40 Gb/s of Thunderbolt, so the rating is only compared with USB links.
 
-`DriveManager --usb-links` prints the same figures for every USB device from the command line.
-Drives on a paired Mac are checked the same way once that Mac runs a version with this feature.
+`DriveManager --usb-links` prints the same figures for every USB and Thunderbolt device from the
+command line. Drives on a paired Mac are checked the same way once that Mac runs a version with
+this feature.
 
 ## Releases
 

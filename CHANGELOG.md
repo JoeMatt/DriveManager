@@ -4,6 +4,9 @@
 
 ### Added
 
+- Slow link warning: reads the rating from a USB-C cable's e-marker chip, so a slow cable is named
+  as the cause and a fast one is cleared. Thunderbolt and USB4 links are now checked against what
+  both ends support.
 - Added live Finder icons: a per-volume setting that draws the volume's icon in Finder with
   the hardware photo, free space, tags, connection type, link speed, measured speed and health,
   at every size up to 1024 pixels, and redraws it when those change. Off by default. A volume's
@@ -28,6 +31,8 @@
 
 ### Fixed
 
+- Slow link warning: the Mac port speed it read was wrong (a Mac Studio port linked at 10 Gb/s read
+  as 5 Gb/s), so a port could be blamed falsely. That reading is removed.
 - Fixed nightly releases failing at the publish step since 0.1.3, which left the update feed on
   0.1.2. The nightly run now also rebuilds a tag whose release never published.
 - Fixed the Swift 6 actor-isolation compatibility warning in `MenuBarMode` by marking the

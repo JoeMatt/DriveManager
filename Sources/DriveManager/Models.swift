@@ -7,6 +7,8 @@ struct Hop: Codable, Hashable, Identifiable {
     var linkBps: Double?
     /// The fastest link this port or hub says it can run, when it says. Nil means not known.
     var maxBps: Double? = nil
+    /// On a Mac port: what the cable plugged into it is rated for, when the cable has a chip that says.
+    var cableBps: Double? = nil
 }
 
 struct Volume: Codable, Hashable, Identifiable {
@@ -129,6 +131,8 @@ struct Device: Codable, Hashable, Identifiable {
     /// The fastest USB speed the drive's own USB interface says it supports (see LinkSpeed.swift).
     /// It describes the enclosure's bridge chip, not the disk inside. Nil means not known.
     var maxLinkBps: Double? = nil
+    /// The Thunderbolt links between the Mac and this drive, Mac side first. Nil when there are none.
+    var tbLinks: [TBLink]? = nil
     var size: Int64
     var usedOverride: Int64?
     var disks: [String]

@@ -30,9 +30,9 @@ final class LinkSpeedTests: XCTestCase {
         XCTAssertEqual(UsbCapability.maxBps(bos: bytes("050f2b0002" + "0a1003000e00010a0000" + String(ssp.prefix(30)))), 5e9)
     }
 
-    private func drive(link: Double?, max: Double?, media: String = "SSD", hubs: [Hop] = [], portMax: Double? = nil) -> Device {
+    private func drive(link: Double?, max: Double?, media: String = "SSD", hubs: [Hop] = [], cable: Double? = nil) -> Device {
         Device(id: "usb:x", model: "Enclosure", vendor: "", media: media, bus: "USB", linkBps: link, maxLinkBps: max, size: 1,
-               disks: ["disk4"], volumes: [], route: [Hop(id: "port:tb1", name: "Thunderbolt port 1", maxBps: portMax)] + hubs)
+               disks: ["disk4"], volumes: [], route: [Hop(id: "port:tb1", name: "Thunderbolt port 1", cableBps: cable)] + hubs)
     }
 
     func testAUSB3DriveLinkedAtUSB2IsFlaggedAsCableOrPort() throws {
@@ -43,18 +43,100 @@ final class LinkSpeedTests: XCTestCase {
         XCTAssertTrue(f.advice.contains("charging cables"))
     }
 
-    func testAPortKnownToBeFasterPointsAtTheCable() throws {
-        let f = try XCTUnwrap(LinkAdvisor.finding(for: drive(link: 5e9, max: 10e9, portMax: 10e9)))
+    func testACableThatSaysItIsSlowIsNamed() throws {
+        // The e-marker of a charging cable: USB 2 only.
+        let f = try XCTUnwrap(LinkAdvisor.finding(for: drive(link: 480e6, max: 10e9, cable: 480e6)))
+        XCTAssertEqual(f.cause, .cable)
+        XCTAssertTrue(f.advice.hasPrefix("The cable in Thunderbolt port 1 is rated for USB 2 only, by its own chip. Use one rated for 10 Gb/s."))
+        // It bounds a hub and everything behind it too.
+        let hub = Hop(id: "hub:1", name: "Dock", linkBps: 5e9, maxBps: 10e9)
+        let behind = try XCTUnwrap(LinkAdvisor.finding(for: drive(link: 5e9, max: 10e9, hubs: [hub], cable: 5e9)))
+        XCTAssertEqual(behind.cause, .cable)
+        XCTAssertFalse(behind.advice.contains("tops out"))
+        // A hub that is just as slow is named with it: a faster cable alone would not help.
+        let slowHub = Hop(id: "hub:2", name: "Old Hub", linkBps: 5e9, maxBps: 5e9)
+        let both = try XCTUnwrap(LinkAdvisor.finding(for: drive(link: 5e9, max: 10e9, hubs: [slowHub], cable: 5e9)))
+        XCTAssertEqual(both.cause, .cable)
+        XCTAssertTrue(both.advice.contains("Old Hub tops out at 5 Gb/s too"))
+    }
+
+    func testACableRatedFasterIsCleared() throws {
+        let f = try XCTUnwrap(LinkAdvisor.finding(for: drive(link: 5e9, max: 10e9, cable: 10e9)))
         XCTAssertEqual(f.cause, .cableOrPort)
         XCTAssertFalse(f.confirmed)
-        XCTAssertTrue(f.advice.contains("suspect the cable first"))
+        XCTAssertTrue(f.advice.hasPrefix("The cable is rated for 10 Gb/s, so its rating is not the limit."))
         XCTAssertTrue(f.advice.contains("speed test"))
     }
 
-    func testAPortThatCannotGoFasterIsNamed() throws {
-        let f = try XCTUnwrap(LinkAdvisor.finding(for: drive(link: 5e9, max: 10e9, portMax: 5e9)))
-        XCTAssertEqual(f.cause, .port)
-        XCTAssertTrue(f.advice.contains("Thunderbolt port 1 tops out at 5 Gb/s"))
+    func testCableRatingsAreReadFromTheEMarker() {
+        // Cable identities read on a Mac Studio: a 40 Gb/s cable, and a 10 Gb/s one.
+        XCTAssertEqual(UsbCapability.cableBps(vdos: ["c220001c", "00000000", "10030d08", "43200845"].map(bytes)), 40e9)
+        XCTAssertEqual(UsbCapability.cableBps(vdos: ["c220001c", "ba000000", "10030500", "52200821"].map(bytes)), 10e9)
+        XCTAssertEqual(UsbCapability.cableBps(vdos: ["c220001c", "00000000", "10030500", "40200821"].map(bytes)), 480e6)
+        XCTAssertNil(UsbCapability.cableBps(vdos: ["c220001c", "00000000", "10030500"].map(bytes)))
+    }
+
+    // The Mac Studio's port 2: a Thunderbolt hub with a Samsung X5 on it, all at 40 Gb/s.
+    private let studio = [
+        Thunderbolt.Node(vendor: "Other World Computing", model: "Thunderbolt Hub", parent: nil, link: TBLink(name: "Other World Computing Thunderbolt Hub", linkBps: 40e9, maxBps: 40e9)),
+        Thunderbolt.Node(vendor: "SAMSUNG ELECTRONICS CO., LTD", model: "Portable SSD X5", parent: 0, link: TBLink(name: "SAMSUNG ELECTRONICS CO., LTD Portable SSD X5", linkBps: 40e9, maxBps: 40e9))
+    ]
+
+    func testThunderboltSpeedsAreDecoded() {
+        XCTAssertEqual(Thunderbolt.maxBps(speeds: 12, widths: 2), 40e9)   // Thunderbolt 3 and 4
+        XCTAssertEqual(Thunderbolt.maxBps(speeds: 14, widths: 2), 80e9)   // Thunderbolt 5
+        XCTAssertEqual(Thunderbolt.maxBps(speeds: 8, widths: 1), 10e9)
+        XCTAssertNil(Thunderbolt.maxBps(speeds: 0, widths: 0))
+    }
+
+    func testADriveGetsTheThunderboltLinksOnItsWay() {
+        XCTAssertEqual(Thunderbolt.path(in: studio, matching: "Samsung Portable SSD X5 nvme:S41Y").map(\.name), ["Other World Computing Thunderbolt Hub", "SAMSUNG ELECTRONICS CO., LTD Portable SSD X5"])
+        // A USB drive on the hub: only the hub's link is certain.
+        XCTAssertEqual(Thunderbolt.path(in: studio, matching: "SanDisk Extreme 55AE usb:SanDisk:3231").map(\.name), ["Other World Computing Thunderbolt Hub"])
+        XCTAssertEqual(Thunderbolt.path(in: [], matching: "anything"), [])
+        // Two devices from one maker: the model decides, not the maker's name on the one further down.
+        let acme = [
+            Thunderbolt.Node(vendor: "Acme", model: "Drive One", parent: nil, link: TBLink(name: "Acme Drive One", linkBps: 40e9, maxBps: 40e9)),
+            Thunderbolt.Node(vendor: "Acme", model: "Drive Two", parent: 0, link: TBLink(name: "Acme Drive Two", linkBps: 20e9, maxBps: 40e9))
+        ]
+        XCTAssertEqual(Thunderbolt.path(in: acme, matching: "Acme Drive One").map(\.name), ["Acme Drive One"])
+        XCTAssertEqual(Thunderbolt.path(in: acme, matching: "Acme Drive Two").count, 2)
+
+        let disk = RawDisk(bsd: "disk9", mediaName: "Samsung Portable SSD X5", size: 1024, ancestors: [
+            RawAncestor(cls: "IONVMeController", name: "IONVMeController", props: ["Serial Number": "S41Y"]),
+            RawAncestor(cls: "AppleARMIODevice", name: "apciec1", props: [:])
+        ])
+        let d = HardwareScanner.devices(from: [disk], thunderbolt: [2: studio]).first
+        XCTAssertEqual(d?.bus, "Thunderbolt")
+        XCTAssertEqual(d?.tbLinks?.count, 2)
+        XCTAssertNil(d.flatMap { LinkAdvisor.finding(for: $0) })
+    }
+
+    func testASlowThunderboltLinkIsFlagged() throws {
+        var d = Device(id: "nvme:x", model: "Samsung Portable SSD X5", vendor: "", media: "SSD", bus: "Thunderbolt", size: 1, disks: ["disk9"], volumes: [], route: [])
+        d.tbLinks = [TBLink(name: "Dock", linkBps: 40e9, maxBps: 40e9), TBLink(name: "Samsung X5", linkBps: 20e9, maxBps: 40e9)]
+        let f = try XCTUnwrap(LinkAdvisor.finding(for: d))
+        XCTAssertEqual(f.title, "Thunderbolt link at 20 Gb/s, supports 40 Gb/s")
+        XCTAssertTrue(f.advice.hasPrefix("The Thunderbolt link to Samsung X5 runs below what both ends support."))
+        // A disk measured well under what 20 Gb/s carries is not held back by it.
+        XCTAssertNil(LinkAdvisor.finding(for: d, note: Note(readMBs: 500)))
+        // Hard disks, and a far end that does not state its speeds, are left alone.
+        d.media = "HDD"
+        XCTAssertNil(LinkAdvisor.finding(for: d))
+        d.media = "SSD"; d.tbLinks = [TBLink(name: "Old", linkBps: 20e9, maxBps: nil)]
+        XCTAssertNil(LinkAdvisor.finding(for: d))
+    }
+
+    func testASlowThunderboltLinkIsNotBlamedWhenAnotherCapsThePath() throws {
+        var d = Device(id: "nvme:y", model: "Enclosure SSD", vendor: "", media: "SSD", bus: "Thunderbolt", size: 1, disks: ["disk9"], volumes: [], route: [])
+        // The dock could link at 40 Gb/s, but the enclosure behind it tops out at 20 Gb/s anyway.
+        d.tbLinks = [TBLink(name: "Dock", linkBps: 20e9, maxBps: 40e9), TBLink(name: "Enclosure", linkBps: 20e9, maxBps: 20e9)]
+        XCTAssertNil(LinkAdvisor.finding(for: d, note: Note(readMBs: 1300)))
+        // At 10 Gb/s the dock's link is below what the path could carry, up to the enclosure's 20 Gb/s.
+        d.tbLinks = [TBLink(name: "Dock", linkBps: 10e9, maxBps: 40e9), TBLink(name: "Enclosure", linkBps: 20e9, maxBps: 20e9)]
+        let f = try XCTUnwrap(LinkAdvisor.finding(for: d, note: Note()))
+        XCTAssertEqual(f.title, "Thunderbolt link at 10 Gb/s, supports 20 Gb/s")
+        XCTAssertTrue(f.advice.contains("Dock"))
     }
 
     func testNothingIsSaidWhenTheLinkMatchesTheDrive() {
@@ -83,7 +165,7 @@ final class LinkSpeedTests: XCTestCase {
 
     func testASlowHubIsNamed() throws {
         let slow = Hop(id: "hub:1", name: "VIA Labs USB3.0 Hub", linkBps: 5e9, maxBps: 5e9)
-        let f = try XCTUnwrap(LinkAdvisor.finding(for: drive(link: 5e9, max: 10e9, hubs: [slow], portMax: 10e9)))
+        let f = try XCTUnwrap(LinkAdvisor.finding(for: drive(link: 5e9, max: 10e9, hubs: [slow])))
         XCTAssertEqual(f.cause, .hub)
         XCTAssertTrue(f.advice.hasPrefix("VIA Labs USB3.0 Hub tops out at 5 Gb/s."))
 
@@ -107,23 +189,23 @@ final class LinkSpeedTests: XCTestCase {
         XCTAssertTrue(h.advice.hasPrefix("The drive links to Dock at 5 Gb/s."))
     }
 
-    func testTheScanCarriesWhatTheDriveAndThePortSay() throws {
+    func testTheScanCarriesWhatTheDriveAndTheCableSay() throws {
         let bos = bytes("050f160002071002020000000a1003000e00010a0000")
         let disk = RawDisk(bsd: "disk9", mediaName: "Enclosure", size: 1024, ancestors: [
             RawAncestor(cls: "IOUSBHostDevice", name: "Enclosure", props: ["UsbLinkSpeed": NSNumber(value: 480_000_000), UsbCapability.bosKey: bos, "USB Serial Number": "A1"]),
-            RawAncestor(cls: "AppleUSB20XHCIARMPort", name: "usb-drd0-port-hs", props: [UsbCapability.portMaxKey: 10e9]),
+            RawAncestor(cls: "AppleUSB20XHCIARMPort", name: "usb-drd0-port-hs", props: [UsbCapability.cableKey: 10e9]),
             RawAncestor(cls: "AppleARMIODevice", name: "usb-drd0", props: [:])
         ])
-        let d = try XCTUnwrap(HardwareScanner.devices(from: [disk]).first)
+        let d = try XCTUnwrap(HardwareScanner.devices(from: [disk], thunderbolt: [:]).first)
         XCTAssertEqual(d.linkBps, 480e6)
         XCTAssertEqual(d.maxLinkBps, 5e9)
-        XCTAssertEqual(d.route.first?.maxBps, 10e9)
+        XCTAssertEqual(d.route.first?.cableBps, 10e9)
         XCTAssertEqual(LinkAdvisor.finding(for: d)?.cause, .cableOrPort)
 
         // A paired Mac sends the same fields, so the finding shows for its drives too.
         let sent = try JSONDecoder().decode(RemoteInventory.self, from: JSONEncoder().encode(RemoteInventory(devices: [d])))
         let shown = try XCTUnwrap(sent.devices(on: "MAC", named: "Studio").first)
         XCTAssertEqual(LinkAdvisor.finding(for: shown)?.title, "Linked at 480 Mb/s, supports 5 Gb/s")
-        XCTAssertTrue(LinkAdvisor.finding(for: shown)?.advice.hasPrefix("Thunderbolt port 1 can do 10 Gb/s") == true)
+        XCTAssertTrue(LinkAdvisor.finding(for: shown)?.advice.hasPrefix("The cable is rated for 10 Gb/s") == true)
     }
 }
