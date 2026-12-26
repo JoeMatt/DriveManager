@@ -127,6 +127,18 @@ final class LinkSpeedTests: XCTestCase {
         XCTAssertNil(LinkAdvisor.finding(for: d))
     }
 
+    func testASlowThunderboltLinkIsNotBlamedWhenAnotherCapsThePath() throws {
+        var d = Device(id: "nvme:y", model: "Enclosure SSD", vendor: "", media: "SSD", bus: "Thunderbolt", size: 1, disks: ["disk9"], volumes: [], route: [])
+        // The dock could link at 40 Gb/s, but the enclosure behind it tops out at 20 Gb/s anyway.
+        d.tbLinks = [TBLink(name: "Dock", linkBps: 20e9, maxBps: 40e9), TBLink(name: "Enclosure", linkBps: 20e9, maxBps: 20e9)]
+        XCTAssertNil(LinkAdvisor.finding(for: d, note: Note(readMBs: 1300)))
+        // At 10 Gb/s the dock's link is below what the path could carry, up to the enclosure's 20 Gb/s.
+        d.tbLinks = [TBLink(name: "Dock", linkBps: 10e9, maxBps: 40e9), TBLink(name: "Enclosure", linkBps: 20e9, maxBps: 20e9)]
+        let f = try XCTUnwrap(LinkAdvisor.finding(for: d, note: Note()))
+        XCTAssertEqual(f.title, "Thunderbolt link at 10 Gb/s, supports 20 Gb/s")
+        XCTAssertTrue(f.advice.contains("Dock"))
+    }
+
     func testNothingIsSaidWhenTheLinkMatchesTheDrive() {
         XCTAssertNil(LinkAdvisor.finding(for: drive(link: 10e9, max: 10e9)))
         XCTAssertNil(LinkAdvisor.finding(for: drive(link: 5e9, max: nil)))       // the drive does not say

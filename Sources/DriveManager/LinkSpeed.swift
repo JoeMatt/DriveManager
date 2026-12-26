@@ -384,7 +384,11 @@ enum LinkAdvisor {
     /// A Thunderbolt link running below what both of its ends support. For a USB drive on a
     /// Thunderbolt hub it only counts when the Thunderbolt link is no faster than the USB one.
     private static func thunderboltFinding(for d: Device, note: Note) -> LinkFinding? {
-        guard let slow = (d.tbLinks ?? []).filter({ $0.linkBps < ($0.maxBps ?? 0) }).min(by: { $0.linkBps < $1.linkBps }), let cap = slow.maxBps else { return nil }
+        let links = d.tbLinks ?? []
+        // The most the whole path could carry: a link already at its own maximum caps every other one.
+        guard let best = links.map({ $0.maxBps ?? $0.linkBps }).min(),
+              let slow = links.filter({ $0.linkBps < best }).min(by: { $0.linkBps < $1.linkBps }) else { return nil }
+        let cap = best
         if d.bus != "Thunderbolt", slow.linkBps > (d.linkBps ?? .infinity) { return nil }
         if d.media == "HDD" || !d.bays.isEmpty, slow.linkBps >= 10e9 { return nil }
         // PCIe through Thunderbolt carries about 2800 MB/s at 40 Gb/s.
