@@ -202,9 +202,11 @@ enum Thunderbolt {
             while let c = cur, out.count < 8 { out.insert(nodes[c].link, at: 0); cur = nodes[c].parent }
             return out
         }
-        if let own = nodes.indices.last(where: { (nodes[$0].model.count >= 3 && hay.contains(nodes[$0].model.lowercased())) || (nodes[$0].vendor.count >= 4 && hay.contains(nodes[$0].vendor.lowercased())) }) {
-            return chain(own)
-        }
+        // The model names the device. The maker only does when no model matches, since two devices
+        // from one maker can share a port.
+        let own = nodes.indices.last { nodes[$0].model.count >= 3 && hay.contains(nodes[$0].model.lowercased()) }
+            ?? nodes.indices.last { nodes[$0].vendor.count >= 4 && hay.contains(nodes[$0].vendor.lowercased()) }
+        if let own { return chain(own) }
         // Not one of the Thunderbolt devices (a USB drive on a Thunderbolt hub): only the link
         // into the Mac's port is certain to be on its way.
         let roots = nodes.indices.filter { nodes[$0].parent == nil }
@@ -349,6 +351,10 @@ enum LinkAdvisor {
         if let c = cable, c <= ceiling {
             cause = .cable
             advice = "The cable in \(port?.name ?? "the port") is rated for \(c < 5e9 ? "USB 2 only" : fmtLink(c) ?? at), by its own chip. Use one rated for \(can)."
+            // A faster cable alone does not help when a hub on the way tops out at the same speed.
+            if let hub = links.first(where: { !$0.isDrive && ($0.endMax ?? .infinity) <= ceiling }) {
+                advice += " \(hub.name) tops out at \(at) too, so plug the drive straight into the Mac with that cable, or change the hub as well."
+            }
         } else if ceiling < 5e9, links.count > 1, own < 5e9 {
             // A USB 3 hub shows a drive at USB 2 speed its USB 2 half, which is always 480 Mb/s,
             // so the slow piece can be the drive's cable, the hub's cable or the hub.

@@ -50,7 +50,14 @@ final class LinkSpeedTests: XCTestCase {
         XCTAssertTrue(f.advice.hasPrefix("The cable in Thunderbolt port 1 is rated for USB 2 only, by its own chip. Use one rated for 10 Gb/s."))
         // It bounds a hub and everything behind it too.
         let hub = Hop(id: "hub:1", name: "Dock", linkBps: 5e9, maxBps: 10e9)
-        XCTAssertEqual(LinkAdvisor.finding(for: drive(link: 5e9, max: 10e9, hubs: [hub], cable: 5e9))?.cause, .cable)
+        let behind = try XCTUnwrap(LinkAdvisor.finding(for: drive(link: 5e9, max: 10e9, hubs: [hub], cable: 5e9)))
+        XCTAssertEqual(behind.cause, .cable)
+        XCTAssertFalse(behind.advice.contains("tops out"))
+        // A hub that is just as slow is named with it: a faster cable alone would not help.
+        let slowHub = Hop(id: "hub:2", name: "Old Hub", linkBps: 5e9, maxBps: 5e9)
+        let both = try XCTUnwrap(LinkAdvisor.finding(for: drive(link: 5e9, max: 10e9, hubs: [slowHub], cable: 5e9)))
+        XCTAssertEqual(both.cause, .cable)
+        XCTAssertTrue(both.advice.contains("Old Hub tops out at 5 Gb/s too"))
     }
 
     func testACableRatedFasterIsCleared() throws {
@@ -87,6 +94,13 @@ final class LinkSpeedTests: XCTestCase {
         // A USB drive on the hub: only the hub's link is certain.
         XCTAssertEqual(Thunderbolt.path(in: studio, matching: "SanDisk Extreme 55AE usb:SanDisk:3231").map(\.name), ["Other World Computing Thunderbolt Hub"])
         XCTAssertEqual(Thunderbolt.path(in: [], matching: "anything"), [])
+        // Two devices from one maker: the model decides, not the maker's name on the one further down.
+        let acme = [
+            Thunderbolt.Node(vendor: "Acme", model: "Drive One", parent: nil, link: TBLink(name: "Acme Drive One", linkBps: 40e9, maxBps: 40e9)),
+            Thunderbolt.Node(vendor: "Acme", model: "Drive Two", parent: 0, link: TBLink(name: "Acme Drive Two", linkBps: 20e9, maxBps: 40e9))
+        ]
+        XCTAssertEqual(Thunderbolt.path(in: acme, matching: "Acme Drive One").map(\.name), ["Acme Drive One"])
+        XCTAssertEqual(Thunderbolt.path(in: acme, matching: "Acme Drive Two").count, 2)
 
         let disk = RawDisk(bsd: "disk9", mediaName: "Samsung Portable SSD X5", size: 1024, ancestors: [
             RawAncestor(cls: "IONVMeController", name: "IONVMeController", props: ["Serial Number": "S41Y"]),
