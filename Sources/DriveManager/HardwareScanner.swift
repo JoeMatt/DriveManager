@@ -58,7 +58,7 @@ enum HardwareScanner {
                 var p = props(parent)
                 // Two things the registry does not hold as plain properties (see LinkSpeed.swift).
                 if c == "IOUSBHostDevice", let bos = UsbCapability.read(parent, props: p) { p[UsbCapability.bosKey] = bos }
-                if let path = p["UsbIOPort"] as? String, let max = UsbCapability.portMaxBps(path: path) { p[UsbCapability.portMaxKey] = max }
+                if let path = p["UsbIOPort"] as? String, let cable = UsbCapability.cableBps(path: path) { p[UsbCapability.cableKey] = cable }
                 anc.append(RawAncestor(cls: c, name: name(parent), props: p))
                 cur = parent
             }
@@ -76,7 +76,7 @@ enum HardwareScanner {
 
     /// Turns the raw chains into devices (grouped by physical box) with a cable path each.
     /// Mounted disk images are left out unless `includeImages` is set.
-    static func devices(from disks: [RawDisk] = rawDisks(), includeImages: Bool = false) -> [Device] {
+    static func devices(from disks: [RawDisk] = rawDisks(), includeImages: Bool = false, thunderbolt: [Int: [Thunderbolt.Node]] = Thunderbolt.scan()) -> [Device] {
         var byKey: [String: Device] = [:]
         var order: [String] = []
         for d in disks {
@@ -142,7 +142,7 @@ enum HardwareScanner {
             } else {
                 route.append(Hop(id: "port:other", name: "Other", linkBps: nil))
             }
-            if bus == "USB" { route[0].maxBps = d.ancestors.lazy.compactMap { $0.props[UsbCapability.portMaxKey] as? Double }.first }
+            if bus == "USB" { route[0].cableBps = d.ancestors.lazy.compactMap { $0.props[UsbCapability.cableKey] as? Double }.first }
             for sw in d.ancestors.reversed() where sw.cls.contains("IOThunderboltSwitch") {
                 guard let depth = (sw.props["Depth"] as? NSNumber)?.intValue, depth > 0 else { continue }
                 let n = [sw.props["Device Vendor Name"] as? String, sw.props["Device Model Name"] as? String].compactMap { $0 }.joined(separator: " ")
@@ -159,6 +159,12 @@ enum HardwareScanner {
                                  maxBps: (hub.props[UsbCapability.bosKey] as? Data).flatMap(UsbCapability.maxBps(bos:))))
             }
 
+            var tbLinks: [TBLink]?
+            if let first = route.first, first.id.hasPrefix("port:tb"), let nodes = thunderbolt[Int(first.id.dropFirst(7)) ?? 0] {
+                let path = Thunderbolt.path(in: nodes, matching: "\(vendor) \(model) \(d.mediaName) \(key)")
+                if !path.isEmpty { tbLinks = path }
+            }
+
             let medium = chars["Medium Type"] as? String ?? d.ancestors.lazy.compactMap { $0.props["Medium Type"] as? String }.first
             let media = medium == "Solid State" ? "SSD" : (medium == "Rotational" || model.uppercased().contains("HDD")) ? "HDD" : "?"
 
@@ -167,7 +173,7 @@ enum HardwareScanner {
                 byKey[key] = e
             } else {
                 order.append(key)
-                byKey[key] = Device(id: key, model: model, vendor: vendor, serial: serial, media: media, bus: bus, linkBps: link, maxLinkBps: maxLink,
+                byKey[key] = Device(id: key, model: model, vendor: vendor, serial: serial, media: media, bus: bus, linkBps: link, maxLinkBps: maxLink, tbLinks: tbLinks,
                                     size: d.size, disks: [d.bsd], volumes: [], route: route)
             }
         }

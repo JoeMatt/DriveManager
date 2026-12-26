@@ -258,6 +258,10 @@ struct DetailPanel: View {
                     ForEach(Array(device.route.enumerated()), id: \.offset) { i, h in
                         row(i == 0 ? "Port" : "Hub", h.name + (fmtLink(h.linkBps).map { " · \($0)" } ?? ""))
                     }
+                    ForEach(device.tbLinks ?? [], id: \.self) { l in
+                        row("Thunderbolt", l.name + " · " + (fmtLink(l.linkBps) ?? ""))
+                    }
+                    if let c = device.route.first(where: { $0.cableBps != nil })?.cableBps { row("Cable", "rated " + (c < 5e9 ? "USB 2 only" : fmtLink(c) ?? "")) }
                     if let f = LinkAdvisor.finding(for: device, note: note) {
                         Text("▲ " + f.title).font(mono).foregroundStyle(f.confirmed ? Palette.warn : Palette.dim)
                         Text(f.advice).font(.system(size: 11)).foregroundStyle(Palette.dim).fixedSize(horizontal: false, vertical: true)
