@@ -227,6 +227,17 @@ enum Thunderbolt {
         }
         return out
     }
+    /// The Thunderbolt devices plugged into a port. On a Mac Studio the device is not the port's
+    /// direct child in the registry: another entry sits between them.
+    private static func switches(below e: io_registry_entry_t, levels: Int) -> [io_registry_entry_t] {
+        var out: [io_registry_entry_t] = []
+        for (c, cls) in children(e) {
+            if cls.contains("IOThunderboltSwitch") { out.append(c); continue }
+            if levels > 1 { out += switches(below: c, levels: levels - 1) }
+            IOObjectRelease(c)
+        }
+        return out
+    }
     private static func int(_ v: Any?) -> Int? { (v as? NSNumber)?.intValue }
 
     /// Every Thunderbolt device, keyed by the Mac's port number ("Socket ID").
@@ -242,9 +253,9 @@ enum Thunderbolt {
                 guard cls == "IOThunderboltPort" else { continue }
                 let pp = props(port)
                 let sock = socket ?? (pp["Socket ID"] as? String).flatMap { Int($0) }
-                for (child, ccls) in children(port) {
+                for child in switches(below: port, levels: 3) {
                     defer { IOObjectRelease(child) }
-                    guard ccls.contains("IOThunderboltSwitch"), let sock else { continue }
+                    guard let sock else { continue }
                     let cp = props(child)
                     // The far end's side of the same link is its upstream port.
                     var far: [String: Any] = [:]
@@ -255,7 +266,7 @@ enum Thunderbolt {
                     let near = maxBps(speeds: int(pp["Supported Link Speed"]) ?? 0, widths: int(pp["Supported Link Width"]) ?? 0)
                     let farMax = maxBps(speeds: int(far["Supported Link Speed"]) ?? 0, widths: int(far["Supported Link Width"]) ?? 0)
                     // "Link Bandwidth" counts in units of 100 Mb/s: 400 is 40 Gb/s.
-                    guard let bw = int(pp["Link Bandwidth"]) ?? int(far["Link Bandwidth"]), bw > 0 else { continue }
+                    guard let bw = [int(pp["Link Bandwidth"]), int(far["Link Bandwidth"])].compactMap({ $0 }).first(where: { $0 > 0 }) else { continue }
                     let vendor = cp["Device Vendor Name"] as? String ?? "", model = cp["Device Model Name"] as? String ?? ""
                     let name = "\(vendor) \(model)".trimmingCharacters(in: .whitespaces)
                     let both = [near, farMax].compactMap { $0 }
