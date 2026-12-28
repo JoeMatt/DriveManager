@@ -131,7 +131,7 @@ extension Store {
     }
 
     func show(_ theirs: RemoteInventory, from machine: String, named name: String) {
-        if let names = theirs.names { learnNames(Array(names.prefix(64)), of: machine, named: name) }
+        if let names = theirs.names { learnNames(Array(names.prefix(64)), of: machine, named: name, move: false) }
         change(machine) { group in
             var next = theirs
             let now = Date()

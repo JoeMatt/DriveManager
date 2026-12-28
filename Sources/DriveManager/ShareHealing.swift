@@ -69,8 +69,10 @@ extension Store {
     }
 
     /// A paired Mac said which names it answers to. Its shares that point at a name it no longer
-    /// has, and that this Mac found unreachable, move to a name it has now.
-    func learnNames(_ names: [String], of machine: String, named name: String) {
+    /// has, and that this Mac found unreachable, move to a name it has now. Pass `move` only
+    /// right after a check of the servers, so a share is not moved on a stale "unreachable":
+    /// a Mac that just came back is connected here before its old name has been tried again.
+    func learnNames(_ names: [String], of machine: String, named name: String, move: Bool) {
         guard !names.isEmpty, var list = file.shares else { return }
         var changed = false, moved = false
         for i in list.indices {
@@ -79,7 +81,7 @@ extension Store {
                 list[i].machine = machine
                 changed = true
             }
-            guard list[i].machine == machine, lost, busy["share:" + share.id] == nil, !ShareHosts.matches(share.url, names: names),
+            guard move, list[i].machine == machine, lost, busy["share:" + share.id] == nil, !ShareHosts.knows(share.url, names: names),
                   let next = ShareHosts.replacement(for: share.url, names: names) else { continue }
             let id = NetworkShares.key(next)
             guard !list.contains(where: { $0.id == id }) else { continue }

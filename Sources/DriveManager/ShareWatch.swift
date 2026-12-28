@@ -132,7 +132,7 @@ extension Store {
                 checked(share, reachable: up)
             }
             // A share just found unreachable may belong to a paired Mac that changed its name.
-            for group in remote { if let names = group.inventory.names { learnNames(names, of: group.id, named: group.name) } }
+            for group in remote { if let names = group.inventory.names { learnNames(names, of: group.id, named: group.name, move: true) } }
         }
     }
 

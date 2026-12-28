@@ -111,6 +111,8 @@ final class NetworkShareTests: XCTestCase {
         XCTAssertNil(ShareHosts.replacement(for: "smb://studio.local/Media", names: ["studio"]))
         XCTAssertTrue(ShareHosts.knows("smb://Studio-2.local./Media", names: names))
         XCTAssertFalse(ShareHosts.knows("smb://studio.local/Media", names: names))
+        // studio.lan makes the old name look like this Mac, but the Mac no longer has it.
+        XCTAssertTrue(ShareHosts.matches("smb://studio.local/Media", names: names))
     }
 
     func testSharesSavedBeforePairedMacsWereTrackedStillLoad() throws {
