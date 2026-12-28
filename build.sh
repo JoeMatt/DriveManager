@@ -59,7 +59,7 @@ else
     "${sign[@]}" "$service"
   done
   "${sign[@]}" "$sparkle"
-  "${sign[@]}" --entitlements "${0:A:h}/DriveManager.entitlements" "$APP"
+  "${sign[@]}" --entitlements DriveManager.entitlements "$APP"
 fi
 echo "Built $APP"
 [[ "$1" == "--open" ]] && open "$APP" || true
