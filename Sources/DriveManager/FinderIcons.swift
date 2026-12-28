@@ -667,8 +667,8 @@ enum FinderIconWriter {
 /// administrator, once (`setUp`); after that the file belongs to the user and Drive Manager
 /// rewrites its contents like any other file. macOS only looks at the file again when the Data
 /// volume's root folder changes, which also takes an administrator, so `setUp` adds a system
-/// job that runs `touch` on that folder whenever the file is rewritten. It runs nothing of
-/// Drive Manager's and takes no input. System Integrity Protection and the sealed volume are
+/// job that every half minute runs `touch` on that folder if the file is newer than it. It
+/// runs nothing of Drive Manager's and takes no input. System Integrity Protection and the sealed volume are
 /// not touched or changed.
 enum FinderIconStartup {
     static let mount = "/"
@@ -767,7 +767,10 @@ enum FinderIconStartup {
             print("The icon file \(file) could not be handed to user \(owner)."); return false
         }
         // The job that makes macOS look at the file again after each rewrite.
-        let job: [String: Any] = ["Label": jobLabel, "ProgramArguments": ["/usr/bin/touch", dataMount], "WatchPaths": [file]]
+        // Every half minute: if the file is newer than the folder, touch the folder. (launchd's
+        // own file watching was tried first and never fires for this file.)
+        let check = "[ -n \"$(/usr/bin/find \(file) -newer \(dataMount))\" ] && /usr/bin/touch \(dataMount)"
+        let job: [String: Any] = ["Label": jobLabel, "ProgramArguments": ["/bin/sh", "-c", check], "StartInterval": 30, "RunAtLoad": true]
         launchctl("bootout", "system/" + jobLabel)
         guard let data = try? PropertyListSerialization.data(fromPropertyList: job, format: .xml, options: 0),
               (try? data.write(to: URL(fileURLWithPath: jobFile), options: .atomic)) != nil,
@@ -1215,7 +1218,7 @@ enum FinderIconSamples {
         _ = writeIcon(of: mount, to: dir.appendingPathComponent("startup-2-updated.png").path)
         if screenshot {
             // Given time to notice the new file, without help: this is what a user would see.
-            for (tool, arguments) in [("/bin/sleep", ["20"]),
+            for (tool, arguments) in [("/bin/sleep", ["45"]),
                                       ("/usr/sbin/screencapture", ["-x", dir.appendingPathComponent("startup-desktop.png").path])] {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: tool)

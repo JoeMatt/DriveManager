@@ -60,9 +60,9 @@ jobs:
           "$binary" --finder-icon-startup-test "$out" screenshot
           iconutil --convert iconset "$out/startup.icns" --output "$out/startup.iconset"
           shasum "$out"/startup-?-*.png
-          # macOS must also show a rewritten file by itself, within seconds.
+          # macOS must also show a rewritten file by itself, within a minute.
           f=/System/Volumes/Data/.VolumeIcon.icns
-          shown() { sleep 20; "$binary" --icon-of / "$out/startup-shown-$1.png"; shasum "$out/startup-shown-$1.png" | cut -c1-12; }
+          shown() { sleep 45; "$binary" --icon-of / "$out/startup-shown-$1.png"; shasum "$out/startup-shown-$1.png" | cut -c1-12; }
           job=system/com.joemattiello.drivemanager.startup-icon
           state() { stat -f "Data root changed %Sm" /System/Volumes/Data; sudo launchctl print "$job" | grep -E "state =|runs =|last exit" || true; }
           standard=$(shown standard); state
