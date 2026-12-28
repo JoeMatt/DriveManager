@@ -80,9 +80,12 @@ sudo "/Applications/Drive Manager.app/Contents/MacOS/DriveManager" --startup-ico
 ```
 
 This creates that file holding the icon the volume shows now, and lets your account rewrite that
-one file. Nothing else changes, and System Integrity Protection stays as it is. From then on
+one file. It also adds a system job (`/Library/LaunchDaemons/com.joemattiello.drivemanager.startup-icon.plist`)
+that runs `touch /System/Volumes/Data` whenever the file is rewritten, because macOS only looks
+at the file again when that folder changes. Nothing else changes, and System Integrity
+Protection stays as it is. From then on
 Drive Manager updates the icon without a password. Turning the setting off puts the earlier icon
-back into the file. To remove the file as well, run the same command with `--startup-icon-remove`.
+back into the file. To remove the file and the job as well, run the same command with `--startup-icon-remove`.
 
 A volume's icon is a small file on the volume itself (`.VolumeIcon.icns`), so this writes to the
 volume. It is off until you turn it on, one volume at a time, and:

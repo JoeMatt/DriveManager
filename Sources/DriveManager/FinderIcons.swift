@@ -565,6 +565,14 @@ enum FinderIconWriter {
             : URL(fileURLWithPath: mount).appendingPathComponent(FinderIconFiles.iconName)
     }
 
+    /// The startup volume's file is rewritten in place, so a write that failed part way leaves
+    /// it cut short. That is this app's own unfinished work, to be written again, and not an
+    /// icon someone else put there. (Someone else's replaces the file, which then is not ours
+    /// to write and is never reached here.)
+    private static func ours(_ current: Data, _ mount: String) -> Bool {
+        mount == FinderIconStartup.mount && FinderIconStartup.damaged(current)
+    }
+
     /// Makes `image` the volume's icon. macOS does it for every volume but the startup volume,
     /// where only an administrator may; there the icon file set up once is rewritten in place.
     private static func set(_ image: NSImage, mount: String) -> Bool {
@@ -580,7 +588,7 @@ enum FinderIconWriter {
         do { current = try read(mount) } catch { return .failed("The volume's icon could not be read, so it was left alone.") }
         var backedUp = false, copiedNow = false
         if let expecting {
-            guard let current, FinderIconFiles.hash(current) == expecting else { return .changedOutside }
+            guard let current, FinderIconFiles.hash(current) == expecting || ours(current, mount) else { return .changedOutside }
         } else if let kept = try? Data(contentsOf: backup) {
             // An earlier first write got as far as changing the icon but was not recorded. The
             // copy made then is the volume's own icon (empty: it had none); what is on the
@@ -622,7 +630,7 @@ enum FinderIconWriter {
     static func remove(mount: String, expecting: String, backup: URL?) -> Outcome {
         let current: Data?
         do { current = try read(mount) } catch { return .failed("The volume's icon could not be read, so it was left as it is.") }
-        guard let current, FinderIconFiles.hash(current) == expecting else { return .changedOutside }
+        guard let current, FinderIconFiles.hash(current) == expecting || ours(current, mount) else { return .changedOutside }
         if mount == FinderIconStartup.mount {
             // The file stays (removing it takes an administrator); the icon it held before goes
             // back into it. After the one-time setup that is always there: the standard icon,
@@ -657,12 +665,17 @@ enum FinderIconWriter {
 /// writes to. macOS keeps its custom icon on the Data volume instead: `/.VolumeIcon.icns` ships
 /// as a link to the file there. Creating that file and flagging the volume takes an
 /// administrator, once (`setUp`); after that the file belongs to the user and Drive Manager
-/// rewrites its contents like any other file. System Integrity Protection and the sealed
-/// volume are not touched or changed.
+/// rewrites its contents like any other file. macOS only looks at the file again when the Data
+/// volume's root folder changes, which also takes an administrator, so `setUp` adds a system
+/// job that runs `touch` on that folder whenever the file is rewritten. It runs nothing of
+/// Drive Manager's and takes no input. System Integrity Protection and the sealed volume are
+/// not touched or changed.
 enum FinderIconStartup {
     static let mount = "/"
     static let dataMount = "/System/Volumes/Data"
     static let file = dataMount + "/" + FinderIconFiles.iconName
+    static let jobLabel = "com.joemattiello.drivemanager.startup-icon"
+    static let jobFile = "/Library/LaunchDaemons/\(jobLabel).plist"
 
     private static func command(_ arguments: String) -> String {
         let binary = Bundle.main.executablePath ?? CommandLine.arguments[0]
@@ -689,7 +702,27 @@ enum FinderIconStartup {
     }
 
     /// True once `setUp` has run: the icon file is there, flagged, and this user may rewrite it.
-    static func ready() -> Bool { regularFile() && flagged() && access(file, W_OK) == 0 }
+    static func ready() -> Bool {
+        regularFile() && flagged() && access(file, W_OK) == 0 && FileManager.default.fileExists(atPath: jobFile)
+    }
+
+    /// True for an icon file cut short by a write that failed, as opposed to someone's icon.
+    static func damaged(_ data: Data) -> Bool {
+        guard data.count >= 8, data.prefix(4) == Data("icns".utf8) else { return true }
+        return data.dropFirst(4).prefix(4).reduce(0) { $0 << 8 | Int($1) } != data.count
+    }
+
+    @discardableResult
+    private static func launchctl(_ arguments: String...) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return false }
+        process.waitUntilExit()
+        return process.terminationStatus == 0
+    }
 
     /// An icon file made from the sizes in `image`. Finder scales the two smallest from the
     /// 32 and 64 pixel drawings.
@@ -713,7 +746,6 @@ enum FinderIconStartup {
         guard descriptor >= 0 else { return false }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         do { try handle.write(contentsOf: data); try handle.synchronize() } catch { return false }
-        DispatchQueue.main.async { NSWorkspace.shared.noteFileSystemChanged(mount) }
         return true
     }
 
@@ -734,6 +766,15 @@ enum FinderIconStartup {
         guard regularFile(), lchown(file, owner, gid_t.max) == 0 else {
             print("The icon file \(file) could not be handed to user \(owner)."); return false
         }
+        // The job that makes macOS look at the file again after each rewrite.
+        let job: [String: Any] = ["Label": jobLabel, "ProgramArguments": ["/usr/bin/touch", dataMount], "WatchPaths": [file]]
+        launchctl("bootout", "system/" + jobLabel)
+        guard let data = try? PropertyListSerialization.data(fromPropertyList: job, format: .xml, options: 0),
+              (try? data.write(to: URL(fileURLWithPath: jobFile), options: .atomic)) != nil,
+              chown(jobFile, 0, 0) == 0, chmod(jobFile, 0o644) == 0,
+              launchctl("bootstrap", "system", jobFile) else {
+            print("The system job \(jobFile) could not be installed."); return false
+        }
         print("Done. Drive Manager can now keep the startup volume's icon up to date.")
         return true
     }
@@ -742,6 +783,8 @@ enum FinderIconStartup {
     @MainActor
     static func removeCompletely() -> Bool {
         guard geteuid() == 0 else { print("Run this with sudo."); return false }
+        launchctl("bootout", "system/" + jobLabel)
+        try? FileManager.default.removeItem(atPath: jobFile)
         let cleared = NSWorkspace.shared.setIcon(nil, forFile: mount, options: [])
         if regularFile() { unlink(file) }
         print(cleared && !regularFile() ? "Done. The startup volume has its standard icon." : "The startup volume's icon could not be removed.")
@@ -996,7 +1039,7 @@ struct FinderIconControls: View {
                         Text(text).foregroundStyle(Palette.warn).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         if volume.machine == nil, text == FinderIconStartup.setupNeeded {
                             Button("Set Up…") { store.setUpStartupIcon() }.controlSize(.small)
-                                .help("Asks for an administrator password once. It creates the startup volume's icon file on the Data volume, showing the icon it has now, and lets your account update that one file. System Integrity Protection and the sealed system volume are not changed.")
+                                .help("Asks for an administrator password once. It creates the startup volume's icon file on the Data volume, showing the icon it has now, lets your account update that one file, and adds a system job that tells macOS when it changed. System Integrity Protection and the sealed system volume are not changed.")
                         }
                     }
                 }
@@ -1162,10 +1205,17 @@ enum FinderIconSamples {
         check("the file on the Data volume is the one written", (try? Data(contentsOf: file)).map(FinderIconFiles.hash) == hash)
         check("an icon changed by someone else is left alone", FinderIconWriter.write(first, mount: mount, expecting: "not-the-hash", backup: backup) == .changedOutside)
         try? FileManager.default.copyItem(at: file, to: dir.appendingPathComponent("startup.icns"))
+        // A write that failed part way leaves the file cut short; the next one repairs it.
+        if let whole = try? Data(contentsOf: file), FinderIconStartup.overwrite(whole.prefix(1000)) {
+            if case .written(let h, _) = FinderIconWriter.write(second, mount: mount, expecting: hash, backup: backup) {
+                check("a file cut short by a failed write is written again, and the earlier icon is still kept",
+                      h == hash && (try? Data(contentsOf: backup)) == original)
+            } else { check("write after a failed one", false) }
+        } else { check("cutting the file short", false) }
         _ = writeIcon(of: mount, to: dir.appendingPathComponent("startup-2-updated.png").path)
         if screenshot {
-            // Finder restarts itself and draws the desktop again, with the icon as it is now.
-            for (tool, arguments) in [("/usr/bin/killall", ["Finder"]), ("/bin/sleep", ["10"]),
+            // Given time to notice the new file, without help: this is what a user would see.
+            for (tool, arguments) in [("/bin/sleep", ["20"]),
                                       ("/usr/sbin/screencapture", ["-x", dir.appendingPathComponent("startup-desktop.png").path])] {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: tool)

@@ -54,30 +54,22 @@ jobs:
           echo "== startup volume"
           csrutil status || true
           defaults write com.apple.finder ShowHardDrivesOnDesktop -bool true
+          killall Finder || true
           sudo "$binary" --startup-icon-setup "$(id -u)"
           ls -la /System/Volumes/Data/.VolumeIcon.icns
           "$binary" --finder-icon-startup-test "$out" screenshot
           iconutil --convert iconset "$out/startup.icns" --output "$out/startup.iconset"
           shasum "$out"/startup-?-*.png
-          # Temporary: which step makes macOS show a rewritten icon file.
+          # macOS must also show a rewritten file by itself, within seconds.
           f=/System/Volumes/Data/.VolumeIcon.icns
-          xattr -l / 2>&1 | head -3 || true; xattr -l /System/Volumes/Data 2>&1 | head -3 || true
-          n=0
-          try() {
-            n=$((n+1)); if (( n % 2 )); then cat "$out/startup.icns" > "$f"; else cat "$out/APFS.icns" > "$f"; fi
-            name=$1; shift; "$@" || echo "  ($name: command failed)"; sleep 3
-            "$binary" --icon-of / "$out/diag-$n.png"; echo "DIAG $n $name: $(shasum "$out/diag-$n.png" | cut -c1-8)"
-          }
-          try nothing true
-          try touch-file touch "$f"
-          try user-seticon "$binary" --finder-icon-set /
-          try kill-agent killall iconservicesagent
-          try sudo-touch-data sudo touch /System/Volumes/Data
-          try sudo-xattr-rewrite sudo sh -c 'v=$(xattr -px com.apple.FinderInfo /System/Volumes/Data | tr -d " \n"); xattr -wx com.apple.FinderInfo "$v" /System/Volumes/Data'
-          try sudo-kill-daemon sudo killall iconservicesd
-          killall Finder || true; sleep 10; screencapture -x "$out/diag-desktop.png" || true
-          ls -la "$f"
+          shown() { sleep 20; "$binary" --icon-of / "$out/startup-shown-$1.png"; shasum "$out/startup-shown-$1.png" | cut -c1-12; }
+          standard=$(shown standard)
+          cat "$out/startup.icns" > "$f"; one=$(shown one)
+          cat "$out/APFS.icns" > "$f"; two=$(shown two)
+          echo "standard $standard, first rewrite $one, second rewrite $two"
+          test "$one" != "$standard" && test "$two" != "$one" && test "$two" != "$standard"
           sudo "$binary" --startup-icon-remove
+          test ! -e /Library/LaunchDaemons/com.joemattiello.drivemanager.startup-icon.plist
           test ! -e /System/Volumes/Data/.VolumeIcon.icns
       - uses: actions/upload-artifact@v4
         with:

@@ -149,6 +149,10 @@ final class FinderIconTests: XCTestCase {
         }
         XCTAssertEqual(offset, data.count)
         XCTAssertEqual(kinds, ["ic11", "ic12", "ic07", "ic08", "ic13", "ic09", "ic14", "ic10"])
+        // A whole file is someone's icon; one cut short is a write that failed.
+        XCTAssertFalse(FinderIconStartup.damaged(data))
+        XCTAssertTrue(FinderIconStartup.damaged(data.prefix(data.count / 2)))
+        XCTAssertTrue(FinderIconStartup.damaged(Data()))
         // An image missing a size makes no file rather than a partial one.
         XCTAssertNil(FinderIconStartup.icns(NSImage(size: NSSize(width: 16, height: 16))))
     }
