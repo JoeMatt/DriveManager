@@ -157,4 +157,31 @@ final class FinderIconTests: XCTestCase {
         // An image missing a size makes no file rather than a partial one.
         XCTAssertNil(FinderIconStartup.icns(NSImage(size: NSSize(width: 16, height: 16))))
     }
+
+    func testChoosingThePhotoAlreadyInPlaceOrAnUnusableFileKeepsThePhoto() throws {
+        let model = "Test Drive \(UUID().uuidString)"
+        defer { Artwork.setCustomPhoto(nil, model: model, nickname: "") }
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8, bitsPerSample: 8, samplesPerPixel: 4,
+                                                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        try png.write(to: source)
+        defer { try? FileManager.default.removeItem(at: source) }
+
+        XCTAssertNil(Artwork.customPhoto(model: model, nickname: ""))
+        XCTAssertTrue(Artwork.setCustomPhoto(source, model: model, nickname: ""))
+        let placed = try XCTUnwrap(Artwork.customPhoto(model: model, nickname: ""))
+        XCTAssertNotNil(Artwork.stamp(model: model, nickname: ""))
+        // Choosing the file that is already the drive's photo must not delete it.
+        XCTAssertTrue(Artwork.setCustomPhoto(placed, model: model, nickname: ""))
+        XCTAssertEqual(try Data(contentsOf: placed), png)
+        // Nor does a file that is not a picture.
+        let junk = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        try Data("not a picture".utf8).write(to: junk)
+        defer { try? FileManager.default.removeItem(at: junk) }
+        XCTAssertFalse(Artwork.setCustomPhoto(junk, model: model, nickname: ""))
+        XCTAssertEqual(try Data(contentsOf: placed), png)
+        XCTAssertTrue(Artwork.setCustomPhoto(nil, model: model, nickname: ""))
+        XCTAssertNil(Artwork.customPhoto(model: model, nickname: ""))
+    }
 }

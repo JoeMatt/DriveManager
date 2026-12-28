@@ -29,17 +29,29 @@ enum Artwork {
         return nil
     }
 
-    /// Copies `source` in as the drive's own picture, or removes the one it has.
-    static func setCustomPhoto(_ source: URL?, model: String, nickname: String) {
+    /// Copies `source` in as the drive's own picture, or removes the one it has. The new picture
+    /// is read and checked first, so a file that cannot be used, or that is the picture already
+    /// in place, never costs the drive the picture it has.
+    @discardableResult
+    static func setCustomPhoto(_ source: URL?, model: String, nickname: String) -> Bool {
         let fm = FileManager.default
+        let all = names(model: model, nickname: nickname)
+        var incoming: (data: Data, kind: String)?
+        if let source {
+            let kind = source.pathExtension.lowercased()
+            guard all.first != nil, kinds.contains(kind), let data = try? Data(contentsOf: source), NSImage(data: data) != nil else { return false }
+            incoming = (data, kind)
+        }
         try? fm.createDirectory(at: photosDir, withIntermediateDirectories: true)
-        for name in names(model: model, nickname: nickname) {
+        for name in all {
             for kind in kinds { try? fm.removeItem(at: photosDir.appendingPathComponent("\(name).\(kind)")) }
         }
-        if let source, let name = names(model: model, nickname: nickname).first {
-            try? fm.copyItem(at: source, to: photosDir.appendingPathComponent("\(name).\(source.pathExtension.lowercased())"))
+        var saved = true
+        if let incoming, let name = all.first {
+            saved = (try? incoming.data.write(to: photosDir.appendingPathComponent("\(name).\(incoming.kind)"), options: .atomic)) != nil
         }
         forgetCache()
+        return saved
     }
 
     /// Changes when the drive's own picture does, so what is drawn from it can be redrawn.
