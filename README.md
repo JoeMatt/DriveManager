@@ -91,7 +91,7 @@ volume. It is off until you turn it on, one volume at a time, and:
   and put back, byte for byte, when you turn the setting off.
 - If something else changes the icon afterwards, Drive Manager leaves it alone and turns its
   setting off for that volume. DroboDriverKit's own volume icons count as something else.
-- Nothing is written to a read-only volume, the startup volume, a Time Machine volume, a disk
+- Nothing is written to a read-only volume, a Time Machine volume, a disk
   image, a file system other than APFS, HFS+, exFAT or FAT, or a drive flagged as failing.
 - A new tag, nickname or choice is drawn within seconds. A change of free space or health alone
   is written at most once every ten minutes.

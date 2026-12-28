@@ -68,6 +68,15 @@ enum Main {
             let screenshot = CommandLine.arguments.count > i + 2 && CommandLine.arguments[i + 2] == "screenshot"
             exit(MainActor.assumeIsolated { FinderIconSamples.startupTest(directory: CommandLine.arguments[i + 1], screenshot: screenshot) } ? 0 : 1)
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--finder-icon-set"), CommandLine.arguments.count > i + 1 {
+            // Temporary probe: NSWorkspace.setIcon with a sample icon on a path.
+            let ok = MainActor.assumeIsolated { () -> Bool in
+                guard let image = FinderIconRenderer.image(FinderIconSamples.all[2].content) else { return false }
+                return NSWorkspace.shared.setIcon(image, forFile: CommandLine.arguments[i + 1], options: [])
+            }
+            print("setIcon", CommandLine.arguments[i + 1], ok ? "succeeded" : "refused")
+            exit(ok ? 0 : 1)
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--icon-of"), CommandLine.arguments.count > i + 2 {
             // DriveManager --icon-of <path> <png>: saves the icon macOS shows for a file or volume
             exit(MainActor.assumeIsolated { FinderIconSamples.writeIcon(of: CommandLine.arguments[i + 1], to: CommandLine.arguments[i + 2]) } ? 0 : 1)
