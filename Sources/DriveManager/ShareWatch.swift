@@ -104,7 +104,12 @@ extension Store {
         }
         monitor.start(queue: .global(qos: .utility))
         pathMonitor = monitor
-        Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in Task { @MainActor in self?.checkShares() } }
+        Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshOwnNames()
+                self?.checkShares()
+            }
+        }
     }
 
     /// Asks each automatic share's server whether it is there, then mounts or unmounts to match.
@@ -126,6 +131,8 @@ extension Store {
                 guard let target = ShareTarget(share.url), let up = answers[target] else { continue }
                 checked(share, reachable: up)
             }
+            // A share just found unreachable may belong to a paired Mac that changed its name.
+            for group in remote { if let names = group.inventory.names { learnNames(names, of: group.id, named: group.name) } }
         }
     }
 

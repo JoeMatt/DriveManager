@@ -73,6 +73,7 @@ final class Store: ObservableObject {
     @Published var leaving: Leaving?
     var sharesAway: [String: ShareAway] = [:]
     var ownNames: [String] = []
+    var lastLocalName: String?
     /// The paired Macs connected to this one, and sending all of them an event. Set by RemoteCoordinator.
     var remoteClients: (() -> [(id: String, name: String)])?
     var remoteBroadcast: ((_ event: String, _ body: Data) -> Void)?

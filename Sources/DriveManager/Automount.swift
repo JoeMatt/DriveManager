@@ -58,6 +58,7 @@ extension Store {
 struct NetworkShare: Codable, Hashable, Identifiable {
     var url: String           // smb://server/share, afp://server/share or nfs://server/path
     var auto: Bool = true     // mount when the app starts and whenever the share is found unmounted
+    var machine: String?      // the paired Mac it is on, once known (ShareHealing.swift)
     var id: String { NetworkShares.key(url) }
 }
 
@@ -193,8 +194,7 @@ extension Store {
     func removeShare(_ share: NetworkShare) {
         file.shares = shares.filter { $0.id != share.id }
         if file.shares?.isEmpty == true { file.shares = nil }
-        shareStatus[share.id] = nil; shareRetry[share.id] = nil
-        shareMissed[share.id] = nil; shareSeen.remove(share.id); shareOffline.remove(share.id); sharesAway[share.id] = nil
+        forgetShareState(share.id)
         saveFile()
     }
 
@@ -218,6 +218,7 @@ extension Store {
             await MainActor.run {
                 self.busy["share:" + id] = nil
                 self.shareMounts = mounts
+                guard self.shares.contains(where: { $0.id == id }) else { return }   // removed or renamed meanwhile
                 self.shareStatus[id] = error
                 if error == nil { self.shareRetry[id] = nil; self.shareOffline.remove(id) } else {
                     // Try again later, waiting twice as long each time, up to 15 minutes.
@@ -260,6 +261,8 @@ struct MountSettingsView: View {
     @State private var problem: String?
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
     @StateObject private var browser = ShareBrowser()
+    @State private var editing: String?
+    @State private var draft = ""
     @AppStorage("askBeforePowerOff") private var askBeforePowerOff = true
 
     var body: some View {
@@ -277,6 +280,14 @@ struct MountSettingsView: View {
             }
             Section("Network shares") {
                 ForEach(store.shares) { share in
+                    let working = store.busy["share:" + share.id] != nil
+                    if editing == share.id {
+                        HStack {
+                            TextField("smb://server/share", text: $draft).onSubmit { save(share) }
+                            Button("Save") { save(share) }
+                            Button("Cancel") { editing = nil }
+                        }
+                    } else {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(share.url).lineLimit(1).truncationMode(.middle)
@@ -287,14 +298,18 @@ struct MountSettingsView: View {
                         Toggle("Automatic", isOn: Binding(get: { share.auto }, set: { store.setShareAuto(share, $0) }))
                             .toggleStyle(.checkbox).help("Mount when Drive Manager starts and whenever the share is found unmounted, and follow the server as it comes and goes")
                         if store.shareMounts[share.id] == nil {
-                            Button("Mount") { store.mountShare(share, askUser: true) }
+                            Button("Mount") { store.mountShare(share, askUser: true) }.disabled(working)
                         } else {
-                            Button("Unmount") { store.unmountShare(share) }
+                            Button("Unmount") { store.unmountShare(share) }.disabled(working)
                         }
+                        // Edit and remove stay available while a mount is being tried: a server
+                        // that never answers keeps that going for minutes at a time.
+                        Button { draft = share.url; editing = share.id; problem = nil } label: { Image(systemName: "pencil") }
+                            .help("Change this share's address")
                         Button(role: .destructive) { store.removeShare(share) } label: { Image(systemName: "trash") }
                             .help("Take this share off the list. It stays mounted if it is mounted now.")
                     }
-                    .disabled(store.busy["share:" + share.id] != nil)
+                    }
                 }
                 HStack {
                     TextField("smb://server/share", text: $address).onSubmit(add)
@@ -350,6 +365,11 @@ struct MountSettingsView: View {
         .formStyle(.grouped)
         .onAppear { browser.start() }
         .onDisappear { browser.stop() }
+    }
+
+    private func save(_ share: NetworkShare) {
+        problem = store.updateShare(share, to: draft)
+        if problem == nil { editing = nil }
     }
 
     private func add() {

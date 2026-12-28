@@ -19,6 +19,8 @@ struct RemoteInventory: Codable {
     var speedBlocks: [String: String] = [:]
     var driveLog: [String: DriveRecord] = [:]
     var scannedAt = Date()
+    /// Every name and address the Mac answers to now, so its shares can follow a name change.
+    var names: [String]?
     /// Live Finder icons. Optional because a Mac running an older version does not send them.
     var volumeIcons: [String: VolumeIconSettings]?
     var iconBlocks: [String: String]?
@@ -129,6 +131,7 @@ extension Store {
     }
 
     func show(_ theirs: RemoteInventory, from machine: String, named name: String) {
+        if let names = theirs.names { learnNames(Array(names.prefix(64)), of: machine, named: name) }
         change(machine) { group in
             var next = theirs
             let now = Date()
@@ -260,6 +263,7 @@ extension Store {
         out.volumeIcons = file.volumeIcons ?? [:]
         out.iconBlocks = iconBlocks()
         out.iconStatus = iconStatus
+        out.names = ownNames.isEmpty ? nil : ownNames
         return out
     }
 

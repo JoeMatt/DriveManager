@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- A saved network share could not be removed while Drive Manager was trying to mount it, which is
+  most of the time when its server no longer answers. Remove now always works, and a pencil button
+  edits the address.
+- A share on a paired Mac follows that Mac when macOS changes its network name.
+
 - Live Finder icon on the startup volume: macOS kept showing the old icon after an update. The
   system job from the one-time setup now checks every 30 seconds instead of watching the file,
   which never triggered, and Finder is asked to redraw. Run the setup again to get the new job.
