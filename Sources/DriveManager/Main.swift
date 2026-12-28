@@ -51,14 +51,22 @@ enum Main {
             // DriveManager --finder-icon-samples <folder>: draws sample Finder icons there, to look at
             exit(MainActor.assumeIsolated { FinderIconSamples.write(to: CommandLine.arguments[i + 1]) } ? 0 : 1)
         }
-        if let i = CommandLine.arguments.firstIndex(of: "--finder-icon-set"), CommandLine.arguments.count > i + 1 {
-            // Temporary probe: NSWorkspace.setIcon with a sample icon on a path.
-            let ok = MainActor.assumeIsolated { () -> Bool in
-                guard let image = FinderIconRenderer.image(FinderIconSamples.all[0].content) else { return false }
-                return NSWorkspace.shared.setIcon(image, forFile: CommandLine.arguments[i + 1], options: [])
-            }
-            print("setIcon", CommandLine.arguments[i + 1], ok ? "succeeded" : "refused")
-            exit(ok ? 0 : 1)
+        if let i = CommandLine.arguments.firstIndex(of: "--startup-icon-setup") {
+            // sudo DriveManager --startup-icon-setup [<user id>]: the one-time administrator step
+            // that lets Drive Manager keep the startup volume's Finder icon up to date
+            let owner = (CommandLine.arguments.count > i + 1 ? uid_t(CommandLine.arguments[i + 1]) : nil)
+                ?? ProcessInfo.processInfo.environment["SUDO_UID"].flatMap { uid_t($0) }
+            exit(MainActor.assumeIsolated { FinderIconStartup.setUp(owner: owner) } ? 0 : 1)
+        }
+        if CommandLine.arguments.contains("--startup-icon-remove") {
+            // sudo DriveManager --startup-icon-remove: undoes --startup-icon-setup
+            exit(MainActor.assumeIsolated { FinderIconStartup.removeCompletely() } ? 0 : 1)
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--finder-icon-startup-test"), CommandLine.arguments.count > i + 1 {
+            // DriveManager --finder-icon-startup-test <folder> [screenshot]: after the setup above,
+            // writes, updates and takes off the startup volume's icon. For CI machines.
+            let screenshot = CommandLine.arguments.count > i + 2 && CommandLine.arguments[i + 2] == "screenshot"
+            exit(MainActor.assumeIsolated { FinderIconSamples.startupTest(directory: CommandLine.arguments[i + 1], screenshot: screenshot) } ? 0 : 1)
         }
         if let i = CommandLine.arguments.firstIndex(of: "--icon-of"), CommandLine.arguments.count > i + 2 {
             // DriveManager --icon-of <path> <png>: saves the icon macOS shows for a file or volume

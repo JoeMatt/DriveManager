@@ -30,7 +30,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       # Live Finder icons: draw the samples, then set, update and remove an icon on a scratch
-      # volume of each file system, which also checks that a volume's own icon comes back.
+      # volume of each file system, which also checks that a volume's own icon comes back, and
+      # on the runner's startup volume.
       - name: Draw sample Finder icons and write them to scratch volumes
         run: |
           set -euo pipefail
@@ -48,31 +49,18 @@ jobs:
             hdiutil detach "$mount" > /dev/null
           done
           iconutil --convert iconset "$out/APFS.icns" --output "$out/APFS.iconset"
-          # Temporary probe: what makes macOS show a custom icon for the startup volume.
-          f=/System/Volumes/Data/.VolumeIcon.icns
+          # The startup volume: the one-time administrator step, then an icon written, updated
+          # and taken off as the normal user, and the step undone. The runner is thrown away.
+          echo "== startup volume"
+          csrutil status || true
           defaults write com.apple.finder ShowHardDrivesOnDesktop -bool true
-          show() {
-            "$binary" --icon-of / "$out/startup-$1.png" || true
-            killall Finder || true; sleep 8
-            screencapture -x "$out/screen-$1.png" || true
-            ls -la "$f" 2>&1 || true
-            xattr -l / 2>&1 | head -5 || true
-            xattr -l /System/Volumes/Data 2>&1 | head -5 || true
-          }
-          show 0-before
-          echo "== setIcon on / as the user"; "$binary" --finder-icon-set / || true
-          echo "== setIcon on / as root"; sudo "$binary" --finder-icon-set / || true
-          show 1-seticon-root
-          sudo rm -f "$f"; sudo xattr -d com.apple.FinderInfo /System/Volumes/Data 2>/dev/null || true
-          echo "== setIcon on the Data volume as root"; sudo "$binary" --finder-icon-set /System/Volumes/Data || true
-          show 2-seticon-data
-          sudo rm -f "$f"; sudo xattr -d com.apple.FinderInfo /System/Volumes/Data 2>/dev/null || true
-          echo "== file only, owned by the user, icon services restarted"
-          sudo touch "$f" && sudo chown "$(id -u)" "$f" && cat "$out/APFS.icns" > "$f" || echo "owned file refused"
-          sudo killall iconservicesd iconservicesagent 2>/dev/null || true
-          show 3-file-only
-          sudo rm -f "$f"
-          shasum "$out"/startup-*.png
+          sudo "$binary" --startup-icon-setup "$(id -u)"
+          ls -la /System/Volumes/Data/.VolumeIcon.icns
+          "$binary" --finder-icon-startup-test "$out" screenshot
+          iconutil --convert iconset "$out/startup.icns" --output "$out/startup.iconset"
+          shasum "$out"/startup-?-*.png
+          sudo "$binary" --startup-icon-remove
+          test ! -e /System/Volumes/Data/.VolumeIcon.icns
       - uses: actions/upload-artifact@v4
         with:
           name: finder-icon-samples

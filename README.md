@@ -53,6 +53,9 @@ app to quit; let those operations finish before choosing a close action that qui
 Select a drive and, under a volume, turn on **Live Finder icon**. Drive Manager then draws that
 volume's icon in Finder and redraws it when what it shows changes. Each volume has its own choices:
 
+- **Style**: dark card, light card, photo (the hardware fills the icon) or gauge (a ring of how
+  full the volume is).
+- **Colour**: the colour of the space bar or gauge. Over 90% full it is red whatever is chosen.
 - **Photo of the hardware**: your own photo or the bundled product shot, otherwise a drawn drive.
 - **Free space**: a bar of how full the volume is, and how much is free.
 - **Tags**: the drive's and the volume's tags, as pills.
@@ -63,6 +66,23 @@ volume's icon in Finder and redraws it when what it shows changes. Each volume h
 The icon is made at every size Finder uses, up to 1024 pixels. The smallest sizes show the picture
 and the space bar only, the middle sizes add the free space in large type, and the largest show
 everything that is turned on.
+
+### The startup volume
+
+The startup volume (Macintosh HD) can have a live icon too, after a one-time administrator step.
+Its root is the sealed system volume, which is never written to. macOS keeps a custom startup
+icon in one file on the Data volume, `/System/Volumes/Data/.VolumeIcon.icns`, and creating it
+takes an administrator. Turn the setting on and press **Set Up…**, or run this in Terminal on
+that Mac (it also works over SSH):
+
+```sh
+sudo "/Applications/Drive Manager.app/Contents/MacOS/DriveManager" --startup-icon-setup
+```
+
+This creates that file holding the icon the volume shows now, and lets your account rewrite that
+one file. Nothing else changes, and System Integrity Protection stays as it is. From then on
+Drive Manager updates the icon without a password. Turning the setting off puts the earlier icon
+back into the file. To remove the file as well, run the same command with `--startup-icon-remove`.
 
 A volume's icon is a small file on the volume itself (`.VolumeIcon.icns`), so this writes to the
 volume. It is off until you turn it on, one volume at a time, and:

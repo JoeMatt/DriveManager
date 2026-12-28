@@ -78,6 +78,11 @@ final class FinderIconTests: XCTestCase {
         XCTAssertEqual(block(v)?.hasPrefix("Not mounted"), true)
         v = volume; v.mount = "/System/Volumes/Data"
         XCTAssertEqual(block(v)?.contains("startup"), true)
+        // The startup volume waits for its one-time administrator step, and says which.
+        v = volume; v.mount = "/"; v.fs = "APFS"
+        XCTAssertEqual(block(v)?.contains("--startup-icon-setup"), true)
+        XCTAssertNil(FinderIconRules.block(volume: v, device: device(), failing: false, writable: false, startupReady: true))
+        XCTAssertEqual(FinderIconRules.block(volume: v, device: device(), failing: true, writable: false, startupReady: true)?.contains("failing"), true)
         v = volume; v.roles = ["Backup"]
         XCTAssertEqual(block(v)?.contains("Time Machine"), true)
         v = volume; v.fs = "NTFS"
@@ -107,5 +112,44 @@ final class FinderIconTests: XCTestCase {
         let sent = try JSONDecoder().decode(RemoteInventory.self, from: JSONEncoder().encode(new))
         XCTAssertEqual(sent.volumeIcons?["UUID-1"], everything())
         XCTAssertEqual(sent.iconBlocks?["UUID-2"], "Read-only.")
+    }
+
+    func testStyleAndColourAreKeptAndSettingsFromBeforeThemStillLoad() throws {
+        var settings = VolumeIconSettings()
+        settings.enabled = true; settings.style = .ring; settings.accent = .purple
+        let back = try JSONDecoder().decode(VolumeIconSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(back, settings)
+        let old = try JSONDecoder().decode(VolumeIconSettings.self, from: Data(#"{"enabled":true,"space":true}"#.utf8))
+        XCTAssertEqual(old.style, .card)
+        XCTAssertEqual(old.accent, .auto)
+        // A style from a newer version falls back to the standard one instead of losing the settings.
+        let newer = try JSONDecoder().decode(VolumeIconSettings.self, from: Data(#"{"enabled":true,"style":"hologram","accent":"teal"}"#.utf8))
+        XCTAssertTrue(newer.enabled)
+        XCTAssertEqual(newer.style, .card)
+        XCTAssertEqual(newer.accent, .auto)
+    }
+
+    func testAnIconFileForTheStartupVolumeHoldsEverySize() throws {
+        let image = NSImage(size: NSSize(width: 1024, height: 1024))
+        for pixels in [16, 32, 64, 128, 256, 512, 1024] {
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4,
+                                                        hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            image.addRepresentation(bitmap)
+        }
+        let data = try XCTUnwrap(FinderIconStartup.icns(image))
+        XCTAssertEqual(String(decoding: data.prefix(4), as: UTF8.self), "icns")
+        XCTAssertEqual(data[4..<8].reduce(0) { $0 << 8 | Int($1) }, data.count)
+        // Walk the entries: each is a four-letter kind, its length, and a PNG.
+        var kinds: [String] = [], offset = 8
+        while offset + 8 <= data.count {
+            kinds.append(String(decoding: data[offset..<offset + 4], as: UTF8.self))
+            let length = data[offset + 4..<offset + 8].reduce(0) { $0 << 8 | Int($1) }
+            XCTAssertEqual(Array(data[offset + 8..<offset + 12]), [0x89, 0x50, 0x4E, 0x47])
+            offset += length
+        }
+        XCTAssertEqual(offset, data.count)
+        XCTAssertEqual(kinds, ["ic11", "ic12", "ic07", "ic08", "ic13", "ic09", "ic14", "ic10"])
+        // An image missing a size makes no file rather than a partial one.
+        XCTAssertNil(FinderIconStartup.icns(NSImage(size: NSSize(width: 16, height: 16))))
     }
 }
