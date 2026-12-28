@@ -7,6 +7,11 @@
 - Slow link warning: reads the rating from a USB-C cable's e-marker chip, so a slow cable is named
   as the cause and a fast one is cleared. Thunderbolt and USB4 links are now checked against what
   both ends support.
+- Live Finder icons: four styles (dark card, light card, photo, gauge) and a choice of colour
+  per volume.
+- Live Finder icons on the startup volume, after a one-time administrator step
+  (`--startup-icon-setup`, or the Set Up button). The icon file lives on the Data volume, with a small system job that tells macOS when it changed; the
+  sealed system volume and System Integrity Protection are not touched.
 - Added live Finder icons: a per-volume setting that draws the volume's icon in Finder with
   the hardware photo, free space, tags, connection type, link speed, measured speed and health,
   at every size up to 1024 pixels, and redraws it when those change. Off by default. A volume's

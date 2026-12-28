@@ -29,6 +29,8 @@ struct VolumeIconSettings: Codable, Hashable {
     var linkSpeed = true
     var measuredSpeed = false
     var health = false
+    var style = FinderIconStyle.card
+    var accent = FinderIconAccent.auto
 
     init() {}
 
@@ -44,6 +46,9 @@ struct VolumeIconSettings: Codable, Hashable {
         linkSpeed = try c.decodeIfPresent(Bool.self, forKey: .linkSpeed) ?? base.linkSpeed
         measuredSpeed = try c.decodeIfPresent(Bool.self, forKey: .measuredSpeed) ?? base.measuredSpeed
         health = try c.decodeIfPresent(Bool.self, forKey: .health) ?? base.health
+        // A look this version does not know, from a newer one on a paired Mac, falls back to the standard one.
+        style = (try? c.decodeIfPresent(FinderIconStyle.self, forKey: .style)) ?? base.style
+        accent = (try? c.decodeIfPresent(FinderIconAccent.self, forKey: .accent)) ?? base.accent
     }
 
     struct Option { var title: String; var help: String; var path: WritableKeyPath<VolumeIconSettings, Bool> }
@@ -77,6 +82,9 @@ struct FinderIconContent: Codable, Hashable {
     var link: String?
     var measured: String?
     var health: Health?
+    /// Nil for the standard look, so icons drawn before there was a choice are still up to date.
+    var style: FinderIconStyle?
+    var accent: FinderIconAccent?
 
     /// The parts that change only when someone edits something: not free space, not health.
     var settled: FinderIconContent {
@@ -87,6 +95,8 @@ struct FinderIconContent: Codable, Hashable {
 
     static func make(device: Device, note: Note, volumeTags: [String], settings: VolumeIconSettings, free: Int64?, total: Int64?) -> FinderIconContent {
         var c = FinderIconContent(model: device.model, nickname: note.nickname, generic: GenericIcon.of(device), hardware: settings.hardware)
+        if settings.style != .card { c.style = settings.style }
+        if settings.accent != .auto { c.accent = settings.accent }
         if settings.space, let free, let total, total > 0 {
             let used = 1 - Double(max(0, free)) / Double(total)
             c.usedPercent = min(100, max(0, Int((used * 100).rounded())))
@@ -128,10 +138,16 @@ enum FinderIconRules {
     }
 
     /// Why this volume's icon is not written now, or nil.
-    static func block(volume v: Volume, device d: Device, failing: Bool, writable: Bool, timeMachine: Bool = false) -> String? {
+    static func block(volume v: Volume, device d: Device, failing: Bool, writable: Bool, timeMachine: Bool = false,
+                      startupReady: Bool = false) -> String? {
         guard d.connected else { return "Not plugged in." }
         guard let mount = v.mount else { return "Not mounted. The icon is drawn when the volume is mounted." }
-        if mount == "/" || mount == "/System/Volumes/Data" { return "The startup volume keeps its own icon." }
+        if mount == FinderIconStartup.dataMount { return "This is the data half of the startup volume. Set the icon on the startup volume itself." }
+        if mount == FinderIconStartup.mount {
+            // Its icon file is not on the sealed system volume, so the checks below do not apply.
+            guard startupReady else { return FinderIconStartup.setupNeeded }
+            return failing ? "This drive is flagged as failing; not writing to it." : nil
+        }
         if v.roles.contains("Backup") || timeMachine { return "Time Machine volumes are left alone." }
         if d.bus == diskImageBus { return "Disk images are left alone." }
         guard fileSystems.contains(v.fs) else { return "\(v.fs) volumes cannot carry a custom icon." }
@@ -163,6 +179,45 @@ enum FinderIconRules {
 
 // MARK: Drawing
 
+/// The overall look of an icon.
+enum FinderIconStyle: String, Codable, CaseIterable, Identifiable {
+    case card, light, photo, ring
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .card: "Dark card"
+        case .light: "Light card"
+        case .photo: "Photo"
+        case .ring: "Gauge"
+        }
+    }
+    var help: String {
+        switch self {
+        case .card: "A dark tile with the picture, free space, connection, speed and tags."
+        case .light: "The same layout on a light tile."
+        case .photo: "The picture fills the icon, with the details on a strip along the bottom."
+        case .ring: "A round gauge of how full the volume is around the picture. Shows space, connection and health; no tags or speeds."
+        }
+    }
+}
+
+/// The colour of the space bar or gauge. Over 90% full it is red whatever is chosen.
+enum FinderIconAccent: String, Codable, CaseIterable, Identifiable {
+    case auto, blue, green, orange, purple, pink, graphite
+    var id: String { rawValue }
+    var title: String { self == .auto ? "Standard" : rawValue.capitalized }
+    var color: Color {
+        switch self {
+        case .auto, .blue: Palette.blue
+        case .green: Palette.ok
+        case .orange: Color(red: 1.0, green: 0.58, blue: 0.16)
+        case .purple: Palette.purple
+        case .pink: Color(red: 1.0, green: 0.42, blue: 0.68)
+        case .graphite: Color(white: 0.66)
+        }
+    }
+}
+
 /// The icon, designed on a 1024 point canvas. Small sizes drop the text: at 16 to 64 pixels the
 /// icon is the picture and the space bar, at 128 and 256 the free space is added in large type,
 /// and from 512 up everything that is turned on is shown.
@@ -176,7 +231,19 @@ struct FinderIconArt: View {
     var picture: NSImage?
     var detail = Detail.full
 
-    private var accent: Color? {
+    private var style: FinderIconStyle { content.style ?? .card }
+    private var light: Bool { style == .light }
+    private var ink: Color { light ? Color(white: 0.12) : .white }
+    private var dim: Color { light ? Color(white: 0.4) : Palette.dim }
+    private var chipFill: Color { light ? Color.black.opacity(0.09) : Palette.line }
+    private var pillInk: Color { light ? Color(red: 0.05, green: 0.38, blue: 0.85) : Palette.blue }
+    private var track: Color { light ? Color.black.opacity(0.16) : Color.black.opacity(0.6) }
+    private var darkTile: LinearGradient {
+        LinearGradient(colors: [Color(red: 0.17, green: 0.21, blue: 0.26), Palette.bg], startPoint: .top, endPoint: .bottom)
+    }
+    private var hasChips: Bool { content.connection != nil || content.link != nil || content.measured != nil || content.health != nil }
+
+    private var healthColor: Color? {
         switch content.health {
         case .ok?: Palette.ok
         case .warn?: Palette.warn
@@ -185,19 +252,38 @@ struct FinderIconArt: View {
         }
     }
 
+    private func fill(_ percent: Int) -> Color { percent > 90 ? Palette.bad : (content.accent ?? .auto).color }
+    private var borderWidth: CGFloat { healthColor == nil ? 8 : detail == .small ? 36 : 16 }
+
     var body: some View {
-        let tile = RoundedRectangle(cornerRadius: 150, style: .continuous)
-        ZStack {
-            tile.fill(LinearGradient(colors: [Color(red: 0.17, green: 0.21, blue: 0.26), Palette.bg], startPoint: .top, endPoint: .bottom))
-            tile.strokeBorder(accent ?? Color.white.opacity(0.22), lineWidth: accent == nil ? 8 : detail == .small ? 36 : 16)
-            layout.padding(detail == .small ? 76 : 62)
+        Group {
+            switch style {
+            case .card, .light: card
+            case .photo: photo
+            case .ring: ring
+            }
         }
         .frame(width: 824, height: 824)
         .shadow(color: .black.opacity(0.4), radius: 20, y: 12)
         .frame(width: 1024, height: 1024)
     }
 
-    @ViewBuilder private var layout: some View {
+    // MARK: Dark and light card
+
+    private var card: some View {
+        let tile = RoundedRectangle(cornerRadius: 150, style: .continuous)
+        return ZStack {
+            if light {
+                tile.fill(LinearGradient(colors: [Color(white: 0.98), Color(white: 0.83)], startPoint: .top, endPoint: .bottom))
+            } else {
+                tile.fill(darkTile)
+            }
+            tile.strokeBorder(healthColor ?? (light ? Color.black.opacity(0.18) : Color.white.opacity(0.22)), lineWidth: borderWidth)
+            cardLayout.padding(detail == .small ? 76 : 62)
+        }
+    }
+
+    @ViewBuilder private var cardLayout: some View {
         switch detail {
         case .small:
             VStack(spacing: 44) {
@@ -208,64 +294,133 @@ struct FinderIconArt: View {
             VStack(spacing: 30) {
                 pictureCard
                 if let free = content.free {
-                    Text(free + " free").font(.system(size: 112, weight: .heavy, design: .rounded)).foregroundStyle(.white)
+                    Text(free + " free").font(.system(size: 112, weight: .heavy, design: .rounded)).foregroundStyle(ink)
                         .lineLimit(1).minimumScaleFactor(0.5)
                 }
                 if let p = content.usedPercent { bar(p, height: 84) }
             }
         case .full:
             VStack(spacing: 26) {
-                if content.connection != nil || content.link != nil || content.measured != nil || content.health != nil { topRow }
+                if hasChips { topRow }
                 HStack(spacing: 34) {
                     pictureCard
                     if let free = content.free {
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(free).font(.system(size: 108, weight: .heavy, design: .rounded)).foregroundStyle(.white)
+                            Text(free).font(.system(size: 108, weight: .heavy, design: .rounded)).foregroundStyle(ink)
                                 .lineLimit(1).minimumScaleFactor(0.5)
-                            Text("free").font(.system(size: 58, weight: .semibold, design: .rounded)).foregroundStyle(Palette.dim)
+                            Text("free").font(.system(size: 58, weight: .semibold, design: .rounded)).foregroundStyle(dim)
                             if let p = content.usedPercent {
                                 Text("\(p)% used").font(.system(size: 46, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(p > 90 ? Palette.bad : Palette.dim).padding(.top, 10)
+                                    .foregroundStyle(p > 90 ? Palette.bad : dim).padding(.top, 10)
                             }
                         }
                         .frame(width: 330, alignment: .leading)
                     }
                 }
                 if let p = content.usedPercent { bar(p, height: 58) }
-                if !content.tags.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        pills(3)
-                        pills(2)
-                        pills(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                if !content.tags.isEmpty { pillRow }
             }
         }
     }
 
-    private var pictureCard: some View {
-        Group {
-            if content.hardware, let picture {
-                Image(nsImage: picture).resizable().interpolation(.high).scaledToFit().padding(26)
-            } else {
-                GenericIconView(icon: content.generic).padding(30)
+    // MARK: Photo
+
+    private var photo: some View {
+        let tile = RoundedRectangle(cornerRadius: 150, style: .continuous)
+        let strip = content.usedPercent != nil || (detail == .full && !content.tags.isEmpty)
+        return ZStack {
+            tile.fill(Color.white)
+            VStack(spacing: detail == .small ? 40 : 24) {
+                if detail == .full, hasChips { topRow }
+                pictureOnly.frame(maxWidth: .infinity, maxHeight: .infinity)
+                if strip {
+                    if detail == .small {
+                        if let p = content.usedPercent { bar(p, height: 130) }
+                    } else {
+                        VStack(spacing: 22) {
+                            if let free = content.free {
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(free + " free").font(.system(size: detail == .medium ? 104 : 78, weight: .heavy, design: .rounded))
+                                        .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.5)
+                                    Spacer(minLength: 0)
+                                    if detail == .full, let p = content.usedPercent {
+                                        Text("\(p)%").font(.system(size: 60, weight: .bold, design: .rounded)).foregroundStyle(p > 90 ? Palette.bad : Palette.dim)
+                                    }
+                                }
+                            }
+                            if let p = content.usedPercent { bar(p, height: detail == .medium ? 76 : 50) }
+                            if detail == .full, !content.tags.isEmpty { pillRow }
+                        }
+                        .padding(.horizontal, 44).padding(.vertical, 34)
+                        .background(Color(red: 0.07, green: 0.09, blue: 0.11), in: RoundedRectangle(cornerRadius: 92, style: .continuous))
+                    }
+                }
+            }
+            .padding(detail == .small ? 70 : 44)
+            tile.strokeBorder(healthColor ?? Color.black.opacity(0.2), lineWidth: borderWidth)
+        }
+    }
+
+    // MARK: Gauge
+
+    private var ring: some View {
+        let width: CGFloat = detail == .small ? 124 : 78
+        let inner = 824 - 2 * width - (detail == .small ? 40 : 56)
+        return ZStack {
+            Circle().fill(darkTile)
+            Circle().strokeBorder(Color.white.opacity(0.13), lineWidth: width)
+            if let p = content.usedPercent {
+                Circle().inset(by: width / 2).trim(from: 0, to: max(0.02, CGFloat(p) / 100))
+                    .stroke(fill(p), style: StrokeStyle(lineWidth: width, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            pictureOnly.padding(inner * 0.17).frame(width: inner, height: inner).background(Color.white, in: Circle())
+            if let healthColor { Circle().strokeBorder(healthColor, lineWidth: detail == .small ? 30 : 14) }
+            if detail != .small, let free = content.free {
+                Text(free).font(.system(size: detail == .medium ? 124 : 100, weight: .heavy, design: .rounded)).foregroundStyle(.white)
+                    .lineLimit(1).fixedSize()
+                    .padding(.horizontal, 44).frame(height: detail == .medium ? 170 : 140)
+                    .background(Color(red: 0.07, green: 0.09, blue: 0.11), in: Capsule())
+                    .overlay(Capsule().strokeBorder(content.usedPercent.map(fill) ?? Color.white.opacity(0.3), lineWidth: 8))
+                    .offset(y: 262)
+            }
+            if detail == .full, content.connection != nil {
+                Image(systemName: content.connectionSymbol).font(.system(size: 76, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 168, height: 168)
+                    .background(Color(red: 0.07, green: 0.09, blue: 0.11), in: Circle())
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 6))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 72, style: .continuous))
+    }
+
+    // MARK: Parts
+
+    @ViewBuilder private var pictureOnly: some View {
+        if content.hardware, let picture {
+            Image(nsImage: picture).resizable().interpolation(.high).scaledToFit()
+        } else {
+            GenericIconView(icon: content.generic)
+        }
+    }
+
+    private var pictureCard: some View {
+        pictureOnly.padding(28)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 72, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 72, style: .continuous).strokeBorder(Color.black.opacity(light ? 0.12 : 0), lineWidth: 4))
     }
 
     private func bar(_ percent: Int, height: CGFloat) -> some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.black.opacity(0.6))
-                Capsule().fill(percent > 90 ? Palette.bad : Palette.blue)
+                Capsule().fill(track)
+                Capsule().fill(fill(percent))
                     .frame(width: max(height, g.size.width * CGFloat(percent) / 100))
             }
         }
         .frame(height: height)
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.28), lineWidth: 4))
+        .overlay(Capsule().strokeBorder(light ? Color.black.opacity(0.18) : Color.white.opacity(0.28), lineWidth: 4))
     }
 
     private func chip(_ symbol: String, _ text: String, _ color: Color) -> some View {
@@ -275,30 +430,39 @@ struct FinderIconArt: View {
         }
         .foregroundStyle(color)
         .padding(.horizontal, 26).frame(height: 86)
-        .background(Palette.line, in: Capsule())
+        .background(chipFill, in: Capsule())
     }
 
     private var topRow: some View {
         HStack(spacing: 16) {
             if content.connection != nil || content.link != nil {
-                chip(content.connectionSymbol, [content.connection, content.link].compactMap { $0 }.joined(separator: " "), .white)
+                chip(content.connectionSymbol, [content.connection, content.link].compactMap { $0 }.joined(separator: " "), ink)
             }
             Spacer(minLength: 0)
-            if let measured = content.measured { chip("speedometer", measured, Palette.ok) }
-            if let accent { Circle().fill(accent).frame(width: 58, height: 58).shadow(color: accent, radius: 14) }
+            if let measured = content.measured { chip("speedometer", measured, light ? Color(red: 0.0, green: 0.5, blue: 0.25) : Palette.ok) }
+            if let healthColor { Circle().fill(healthColor).frame(width: 58, height: 58).shadow(color: healthColor, radius: 14) }
         }
         .frame(height: 86)
+    }
+
+    private var pillRow: some View {
+        ViewThatFits(in: .horizontal) {
+            pills(3)
+            pills(2)
+            pills(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func pills(_ count: Int) -> some View {
         HStack(spacing: 14) {
             ForEach(Array(content.tags.prefix(count)), id: \.self) { tag in
-                Text("#" + tag).lineLimit(1).foregroundStyle(Palette.blue)
+                Text("#" + tag).lineLimit(1).foregroundStyle(pillInk)
                     .padding(.horizontal, 24).frame(height: 80)
-                    .background(Palette.line, in: Capsule())
+                    .background(chipFill, in: Capsule())
             }
             if content.tags.count > count {
-                Text("+\(content.tags.count - count)").foregroundStyle(Palette.dim)
+                Text("+\(content.tags.count - count)").foregroundStyle(dim)
             }
         }
         .font(.system(size: 44, weight: .semibold, design: .monospaced))
@@ -396,7 +560,26 @@ enum FinderIconWriter {
         case failed(String)
     }
 
-    private static func file(_ mount: String) -> URL { URL(fileURLWithPath: mount).appendingPathComponent(FinderIconFiles.iconName) }
+    private static func file(_ mount: String) -> URL {
+        mount == FinderIconStartup.mount ? URL(fileURLWithPath: FinderIconStartup.file)
+            : URL(fileURLWithPath: mount).appendingPathComponent(FinderIconFiles.iconName)
+    }
+
+    /// The startup volume's file is rewritten in place, so a write that failed part way leaves
+    /// it cut short. That is this app's own unfinished work, to be written again, and not an
+    /// icon someone else put there. (Someone else's replaces the file, which then is not ours
+    /// to write and is never reached here.)
+    private static func ours(_ current: Data, _ mount: String) -> Bool {
+        mount == FinderIconStartup.mount && FinderIconStartup.damaged(current)
+    }
+
+    /// Makes `image` the volume's icon. macOS does it for every volume but the startup volume,
+    /// where only an administrator may; there the icon file set up once is rewritten in place.
+    private static func set(_ image: NSImage, mount: String) -> Bool {
+        guard mount == FinderIconStartup.mount else { return NSWorkspace.shared.setIcon(image, forFile: mount, options: []) }
+        guard let data = FinderIconStartup.icns(image) else { return false }
+        return FinderIconStartup.overwrite(data)
+    }
 
     /// Puts `image` on the volume. `expecting` is the hash of the icon written last time, or nil
     /// the first time, when an icon the volume already has is copied to `backup` first.
@@ -405,7 +588,7 @@ enum FinderIconWriter {
         do { current = try read(mount) } catch { return .failed("The volume's icon could not be read, so it was left alone.") }
         var backedUp = false, copiedNow = false
         if let expecting {
-            guard let current, FinderIconFiles.hash(current) == expecting else { return .changedOutside }
+            guard let current, FinderIconFiles.hash(current) == expecting || ours(current, mount) else { return .changedOutside }
         } else if let kept = try? Data(contentsOf: backup) {
             // An earlier first write got as far as changing the icon but was not recorded. The
             // copy made then is the volume's own icon (empty: it had none); what is on the
@@ -422,7 +605,7 @@ enum FinderIconWriter {
                 return .failed("Could not keep a copy of the icon the volume already has, so it was left alone.")
             }
         }
-        guard NSWorkspace.shared.setIcon(image, forFile: mount, options: []) else {
+        guard set(image, mount: mount) else {
             // Nothing on the volume changed. A copy from an earlier attempt stays: that attempt did.
             if copiedNow, (try? read(mount)) == current { try? FileManager.default.removeItem(at: backup) }
             return .failed("macOS would not write the icon to this volume.")
@@ -447,7 +630,18 @@ enum FinderIconWriter {
     static func remove(mount: String, expecting: String, backup: URL?) -> Outcome {
         let current: Data?
         do { current = try read(mount) } catch { return .failed("The volume's icon could not be read, so it was left as it is.") }
-        guard let current, FinderIconFiles.hash(current) == expecting else { return .changedOutside }
+        guard let current, FinderIconFiles.hash(current) == expecting || ours(current, mount) else { return .changedOutside }
+        if mount == FinderIconStartup.mount {
+            // The file stays (removing it takes an administrator); the icon it held before goes
+            // back into it. After the one-time setup that is always there: the standard icon,
+            // or the startup volume's own.
+            guard let backup, let original = try? Data(contentsOf: backup), !original.isEmpty else {
+                return .failed("The icon the startup volume had before was not kept, so this one was left in place. To remove it, run in Terminal: \(FinderIconStartup.removeCommand)")
+            }
+            guard FinderIconStartup.overwrite(original) else { return .failed("Could not put the startup volume's icon back.") }
+            try? FileManager.default.removeItem(at: backup)
+            return .removed
+        }
         if let backup {
             // The volume had its own icon. If the copy cannot be read, keep everything as it is
             // so this can be tried again, rather than clearing the icon and forgetting the copy.
@@ -464,6 +658,152 @@ enum FinderIconWriter {
             guard NSWorkspace.shared.setIcon(nil, forFile: mount, options: []) else { return .failed("macOS would not remove the icon from this volume.") }
         }
         return .removed
+    }
+}
+
+/// The startup volume ("Macintosh HD"). Its root is the sealed system volume, which nothing
+/// writes to. macOS keeps its custom icon on the Data volume instead: `/.VolumeIcon.icns` ships
+/// as a link to the file there. Creating that file and flagging the volume takes an
+/// administrator, once (`setUp`); after that the file belongs to the user and Drive Manager
+/// rewrites its contents like any other file. macOS only looks at the file again when the Data
+/// volume's root folder changes, which also takes an administrator, so `setUp` adds a system
+/// job that runs `touch` on that folder whenever the file is rewritten. It runs nothing of
+/// Drive Manager's and takes no input. System Integrity Protection and the sealed volume are
+/// not touched or changed.
+enum FinderIconStartup {
+    static let mount = "/"
+    static let dataMount = "/System/Volumes/Data"
+    static let file = dataMount + "/" + FinderIconFiles.iconName
+    static let jobLabel = "com.joemattiello.drivemanager.startup-icon"
+    static let jobFile = "/Library/LaunchDaemons/\(jobLabel).plist"
+
+    private static func command(_ arguments: String) -> String {
+        let binary = Bundle.main.executablePath ?? CommandLine.arguments[0]
+        return "'" + binary.replacingOccurrences(of: "'", with: "'\\''") + "' " + arguments
+    }
+
+    static var setupCommand: String { "sudo " + command("--startup-icon-setup") }
+    static var removeCommand: String { "sudo " + command("--startup-icon-remove") }
+    static var setupNeeded: String {
+        "The startup volume needs a one-time administrator step on its Mac before its icon can be kept up to date. In Terminal there: \(setupCommand)"
+    }
+
+    private static func regularFile() -> Bool {
+        var info = stat()
+        return lstat(file, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
+    }
+
+    /// The "has a custom icon" flag, which Finder keeps in the volume root's Finder info.
+    private static func flagged() -> Bool {
+        [dataMount, mount].contains { path in
+            var info = [UInt8](repeating: 0, count: 32)
+            return getxattr(path, "com.apple.FinderInfo", &info, 32, 0, 0) >= 10 && info[8] & 0x04 != 0
+        }
+    }
+
+    /// True once `setUp` has run: the icon file is there, flagged, and this user may rewrite it.
+    static func ready() -> Bool {
+        regularFile() && flagged() && access(file, W_OK) == 0 && FileManager.default.fileExists(atPath: jobFile)
+    }
+
+    /// True for an icon file cut short by a write that failed, as opposed to someone's icon.
+    static func damaged(_ data: Data) -> Bool {
+        guard data.count >= 8, data.prefix(4) == Data("icns".utf8) else { return true }
+        return data.dropFirst(4).prefix(4).reduce(0) { $0 << 8 | Int($1) } != data.count
+    }
+
+    @discardableResult
+    private static func launchctl(_ arguments: String...) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return false }
+        process.waitUntilExit()
+        return process.terminationStatus == 0
+    }
+
+    /// An icon file made from the sizes in `image`. Finder scales the two smallest from the
+    /// 32 and 64 pixel drawings.
+    static func icns(_ image: NSImage) -> Data? {
+        func length(_ count: Int) -> Data { withUnsafeBytes(of: UInt32(count).bigEndian) { Data($0) } }
+        let kinds: [(pixels: Int, names: [String])] = [(32, ["ic11"]), (64, ["ic12"]), (128, ["ic07"]), (256, ["ic08", "ic13"]),
+                                                       (512, ["ic09", "ic14"]), (1024, ["ic10"])]
+        let bitmaps = image.representations.compactMap { $0 as? NSBitmapImageRep }
+        var body = Data()
+        for kind in kinds {
+            guard let bitmap = bitmaps.first(where: { $0.pixelsWide == kind.pixels }),
+                  let png = bitmap.representation(using: .png, properties: [:]) else { return nil }
+            for name in kind.names { body += Data(name.utf8) + length(png.count + 8) + png }
+        }
+        return Data("icns".utf8) + length(body.count + 8) + body
+    }
+
+    /// Replaces the contents of the icon file, which must be there already.
+    static func overwrite(_ data: Data) -> Bool {
+        let descriptor = open(file, O_WRONLY | O_TRUNC | O_NOFOLLOW)
+        guard descriptor >= 0 else { return false }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        do { try handle.write(contentsOf: data); try handle.synchronize() } catch { return false }
+        return true
+    }
+
+    /// The one-time step, run as root (`sudo DriveManager --startup-icon-setup`): gives the
+    /// startup volume an icon file holding the icon it shows now, so nothing looks different,
+    /// and hands that one file to `owner`. A custom icon it already has stays as it is.
+    @MainActor
+    static func setUp(owner: uid_t?) -> Bool {
+        guard geteuid() == 0, let owner, owner != 0 else {
+            print("Run this with sudo, from the account that uses Drive Manager."); return false
+        }
+        if !(regularFile() && flagged()) {
+            let current = NSWorkspace.shared.icon(forFile: mount)
+            guard NSWorkspace.shared.setIcon(current, forFile: mount, options: []) else {
+                print("macOS would not give the startup volume an icon file."); return false
+            }
+        }
+        guard regularFile(), lchown(file, owner, gid_t.max) == 0 else {
+            print("The icon file \(file) could not be handed to user \(owner)."); return false
+        }
+        // The job that makes macOS look at the file again after each rewrite.
+        let job: [String: Any] = ["Label": jobLabel, "ProgramArguments": ["/usr/bin/touch", dataMount], "WatchPaths": [file]]
+        launchctl("bootout", "system/" + jobLabel)
+        guard let data = try? PropertyListSerialization.data(fromPropertyList: job, format: .xml, options: 0),
+              (try? data.write(to: URL(fileURLWithPath: jobFile), options: .atomic)) != nil,
+              chown(jobFile, 0, 0) == 0, chmod(jobFile, 0o644) == 0,
+              launchctl("bootstrap", "system", jobFile) else {
+            print("The system job \(jobFile) could not be installed."); return false
+        }
+        print("Done. Drive Manager can now keep the startup volume's icon up to date.")
+        return true
+    }
+
+    /// Undoes `setUp` completely, as root: the icon file and the flag go.
+    @MainActor
+    static func removeCompletely() -> Bool {
+        guard geteuid() == 0 else { print("Run this with sudo."); return false }
+        launchctl("bootout", "system/" + jobLabel)
+        try? FileManager.default.removeItem(atPath: jobFile)
+        let cleared = NSWorkspace.shared.setIcon(nil, forFile: mount, options: [])
+        if regularFile() { unlink(file) }
+        print(cleared && !regularFile() ? "Done. The startup volume has its standard icon." : "The startup volume's icon could not be removed.")
+        return cleared && !regularFile()
+    }
+
+    /// Asks for an administrator password and runs the one-time step. False when declined.
+    static func askAdministrator() -> Bool {
+        let shell = command("--startup-icon-setup \(getuid())")
+        let script = "do shell script \"" + shell.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            + "\" with administrator privileges"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", script]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return false }
+        process.waitUntilExit()
+        return process.terminationStatus == 0
     }
 }
 
@@ -500,7 +840,17 @@ extension Store {
         if let machine = v.machine { return group(machine)?.inventory.iconBlocks?[v.key] }
         return FinderIconRules.block(volume: v, device: d, failing: FinderIconRules.failing(d, note(d)),
                                      writable: v.mount.map(FinderIconRules.writable) ?? false,
-                                     timeMachine: v.mount.map(FinderIconRules.timeMachine) ?? false)
+                                     timeMachine: v.mount.map(FinderIconRules.timeMachine) ?? false,
+                                     startupReady: v.mount == FinderIconStartup.mount && FinderIconStartup.ready())
+    }
+
+    /// The button beside the startup volume's icon settings: asks for an administrator password.
+    func setUpStartupIcon() {
+        Task {
+            _ = await Task.detached { FinderIconStartup.askAdministrator() }.value
+            objectWillChange.send()
+            updateFinderIcons()
+        }
     }
 
     /// The last thing that went wrong with this volume's icon, if anything.
@@ -672,17 +1022,38 @@ struct FinderIconControls: View {
                         FinderIconPreview(content: store.iconContent(device, volume, settings), size: 112)
                             .help("The icon at Finder's largest sizes. Smaller sizes show the picture and the space bar only.")
                         VStack(alignment: .leading, spacing: 2) {
+                            Picker("Style", selection: choice(\.style)) {
+                                ForEach(FinderIconStyle.allCases) { Text($0.title).tag($0) }
+                            }
+                            .controlSize(.small).help(settings.style.help)
+                            Picker("Colour", selection: choice(\.accent)) {
+                                ForEach(FinderIconAccent.allCases) { Text($0.title).tag($0) }
+                            }
+                            .controlSize(.small).help("The colour of the space bar or gauge. Over 90% full it is red whatever is chosen.")
                             ForEach(VolumeIconSettings.options, id: \.title) { option in
                                 Toggle(option.title, isOn: binding(option.path)).toggleStyle(.checkbox).controlSize(.small).help(option.help)
                             }
                         }
                     }
                     if let text = store.iconBlock(volume, on: device) ?? store.iconStatusText(volume) {
-                        Text(text).foregroundStyle(Palette.warn).fixedSize(horizontal: false, vertical: true)
+                        Text(text).foregroundStyle(Palette.warn).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        if volume.machine == nil, text == FinderIconStartup.setupNeeded {
+                            Button("Set Up…") { store.setUpStartupIcon() }.controlSize(.small)
+                                .help("Asks for an administrator password once. It creates the startup volume's icon file on the Data volume, showing the icon it has now, lets your account update that one file, and adds a system job that tells macOS when it changed. System Integrity Protection and the sealed system volume are not changed.")
+                        }
                     }
                 }
             }
         }
+    }
+
+    private func choice<Value>(_ path: WritableKeyPath<VolumeIconSettings, Value>) -> Binding<Value> {
+        Binding(get: { store.iconSettings(volume)[keyPath: path] },
+                set: { value in
+                    var settings = store.iconSettings(volume)
+                    settings[keyPath: path] = value
+                    store.setIconSettings(volume, settings)
+                })
     }
 
     private func binding(_ path: WritableKeyPath<VolumeIconSettings, Bool>) -> Binding<Bool> {
@@ -734,25 +1105,50 @@ enum FinderIconSamples {
     static func write(to directory: String) -> Bool {
         let dir = URL(fileURLWithPath: directory)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let large = all.map { ($0.name, image($0.content, pixels: 512)) }
-        let sizes = FinderIconRenderer.pixelSizes.reversed().dropFirst().map { ($0, image(all[0].content, pixels: $0)) }
-        let sheet = VStack(alignment: .leading, spacing: 28) {
-            ForEach([0, 3], id: \.self) { start in
-                HStack(spacing: 24) {
-                    ForEach(start..<min(start + 3, large.count), id: \.self) { i in
-                        VStack(spacing: 6) {
-                            if let picture = large[i].1 { Image(nsImage: picture).resizable().interpolation(.high).frame(width: 400, height: 400) }
-                            Text(large[i].0).font(.system(size: 20, weight: .medium)).foregroundStyle(.black)
-                        }
+        func styled(_ index: Int, _ style: FinderIconStyle, _ accent: FinderIconAccent = .auto) -> FinderIconContent {
+            var c = all[index].content
+            c.style = style == .card ? nil : style
+            c.accent = accent == .auto ? nil : accent
+            return c
+        }
+        func caption(_ text: String) -> some View { Text(text).font(.system(size: 20, weight: .medium)).foregroundStyle(.black) }
+        let columns = [0, 2, 3, 4, 5]
+        let styles = FinderIconStyle.allCases
+        // One row per style, one column per sample.
+        let grid = styles.map { style in columns.map { image(styled($0, style), pixels: 512) } }
+        let accents = FinderIconAccent.allCases.map { ($0.title, image(styled(0, .card, $0), pixels: 512), image(styled(1, .ring, $0), pixels: 512)) }
+        let small = [256, 128, 64, 32, 16]
+        let sizes = styles.map { style in small.map { image(styled(0, style), pixels: $0) } }
+        let sheet = VStack(alignment: .leading, spacing: 26) {
+            HStack(spacing: 20) {
+                Text("").frame(width: 120)
+                ForEach(0..<columns.count, id: \.self) { c in caption(all[columns[c]].name).frame(width: 300) }
+            }
+            ForEach(0..<styles.count, id: \.self) { r in
+                HStack(spacing: 20) {
+                    caption(styles[r].title).frame(width: 120, alignment: .leading)
+                    ForEach(0..<columns.count, id: \.self) { c in
+                        if let picture = grid[r][c] { Image(nsImage: picture).resizable().interpolation(.high).frame(width: 300, height: 300) }
                     }
                 }
             }
-            Text("\"\(all[0].name)\" at Finder's smaller sizes, each drawn for its size (pixels)").font(.system(size: 20, weight: .medium)).foregroundStyle(.black)
-            HStack(alignment: .bottom, spacing: 40) {
-                ForEach(0..<sizes.count, id: \.self) { i in
-                    VStack(spacing: 6) {
-                        if let picture = sizes[i].1 { Image(nsImage: picture).interpolation(.none).frame(width: CGFloat(sizes[i].0), height: CGFloat(sizes[i].0)) }
-                        Text("\(sizes[i].0)").font(.system(size: 16)).foregroundStyle(.black)
+            caption("Colours, on the dark card and the gauge")
+            HStack(spacing: 14) {
+                ForEach(0..<accents.count, id: \.self) { i in
+                    VStack(spacing: 4) {
+                        if let picture = accents[i].1 { Image(nsImage: picture).resizable().interpolation(.high).frame(width: 215, height: 215) }
+                        if let picture = accents[i].2 { Image(nsImage: picture).resizable().interpolation(.high).frame(width: 215, height: 215) }
+                        caption(accents[i].0)
+                    }
+                }
+            }
+            caption("\"\(all[0].name)\" at Finder's smaller sizes, each drawn for its size (256, 128, 64, 32 and 16 pixels)")
+            HStack(alignment: .bottom, spacing: 60) {
+                ForEach(0..<styles.count, id: \.self) { r in
+                    HStack(alignment: .bottom, spacing: 12) {
+                        ForEach(0..<small.count, id: \.self) { i in
+                            if let picture = sizes[r][i] { Image(nsImage: picture).interpolation(.none).frame(width: CGFloat(small[i]), height: CGFloat(small[i])) }
+                        }
                     }
                 }
             }
@@ -771,6 +1167,67 @@ enum FinderIconSamples {
             }
         } catch { return false }
         return true
+    }
+
+    /// Writes the icon macOS shows for `path` to a PNG, to see what an icon change did.
+    static func writeIcon(of path: String, to file: String) -> Bool {
+        let icon = NSWorkspace.shared.icon(forFile: path)
+        icon.size = NSSize(width: 256, height: 256)
+        guard let data = png(icon) else { return false }
+        return (try? data.write(to: URL(fileURLWithPath: file))) != nil
+    }
+
+    /// The life of an icon on the startup volume, after `--startup-icon-setup`: written, updated
+    /// and taken off again without administrator rights. Leaves `startup.icns` and, with
+    /// `screenshot`, a picture of the desktop in `directory`.
+    static func startupTest(directory: String, screenshot: Bool) -> Bool {
+        let dir = URL(fileURLWithPath: directory), mount = FinderIconStartup.mount
+        let file = URL(fileURLWithPath: FinderIconStartup.file)
+        let backup = FileManager.default.temporaryDirectory.appendingPathComponent("finder-icon-test-\(UUID().uuidString).icns")
+        var passed = true
+        func check(_ what: String, _ ok: Bool) { print(ok ? "ok     " : "FAILED ", what); if !ok { passed = false } }
+        guard let first = FinderIconRenderer.image(all[0].content), let second = FinderIconRenderer.image(all[1].content) else {
+            print("FAILED  could not draw the icons"); return false
+        }
+        check("the startup volume is set up", FinderIconStartup.ready())
+        let original = try? Data(contentsOf: file)
+        _ = writeIcon(of: mount, to: dir.appendingPathComponent("startup-0-standard.png").path)
+        var hash = ""
+        if case .written(let h, let backedUp) = FinderIconWriter.write(first, mount: mount, expecting: nil, backup: backup) {
+            hash = h
+            check("first write keeps the icon the volume had", backedUp && original != nil && (try? Data(contentsOf: backup)) == original)
+        } else { check("first write, without administrator rights", false) }
+        _ = writeIcon(of: mount, to: dir.appendingPathComponent("startup-1-written.png").path)
+        if case .written(let h, _) = FinderIconWriter.write(second, mount: mount, expecting: hash, backup: backup) {
+            check("an update replaces the icon", h != hash)
+            hash = h
+        } else { check("update", false) }
+        check("the file on the Data volume is the one written", (try? Data(contentsOf: file)).map(FinderIconFiles.hash) == hash)
+        check("an icon changed by someone else is left alone", FinderIconWriter.write(first, mount: mount, expecting: "not-the-hash", backup: backup) == .changedOutside)
+        try? FileManager.default.copyItem(at: file, to: dir.appendingPathComponent("startup.icns"))
+        // A write that failed part way leaves the file cut short; the next one repairs it.
+        if let whole = try? Data(contentsOf: file), FinderIconStartup.overwrite(whole.prefix(1000)) {
+            if case .written(let h, _) = FinderIconWriter.write(second, mount: mount, expecting: hash, backup: backup) {
+                check("a file cut short by a failed write is written again, and the earlier icon is still kept",
+                      h == hash && (try? Data(contentsOf: backup)) == original)
+            } else { check("write after a failed one", false) }
+        } else { check("cutting the file short", false) }
+        _ = writeIcon(of: mount, to: dir.appendingPathComponent("startup-2-updated.png").path)
+        if screenshot {
+            // Given time to notice the new file, without help: this is what a user would see.
+            for (tool, arguments) in [("/bin/sleep", ["20"]),
+                                      ("/usr/sbin/screencapture", ["-x", dir.appendingPathComponent("startup-desktop.png").path])] {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: tool)
+                process.arguments = arguments
+                try? process.run()
+                process.waitUntilExit()
+            }
+        }
+        check("turning it off succeeds", FinderIconWriter.remove(mount: mount, expecting: hash, backup: backup) == .removed)
+        check("the icon the volume had is back, byte for byte", original != nil && (try? Data(contentsOf: file)) == original)
+        _ = writeIcon(of: mount, to: dir.appendingPathComponent("startup-3-restored.png").path)
+        return passed
     }
 
     /// Runs the whole life of an icon on the volume mounted at `mount`, which must be a scratch

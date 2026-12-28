@@ -30,7 +30,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       # Live Finder icons: draw the samples, then set, update and remove an icon on a scratch
-      # volume of each file system, which also checks that a volume's own icon comes back.
+      # volume of each file system, which also checks that a volume's own icon comes back, and
+      # on the runner's startup volume.
       - name: Draw sample Finder icons and write them to scratch volumes
         run: |
           set -euo pipefail
@@ -48,7 +49,28 @@ jobs:
             hdiutil detach "$mount" > /dev/null
           done
           iconutil --convert iconset "$out/APFS.icns" --output "$out/APFS.iconset"
-          ls -l "$out" "$out/APFS.iconset"
+          # The startup volume: the one-time administrator step, then an icon written, updated
+          # and taken off as the normal user, and the step undone. The runner is thrown away.
+          echo "== startup volume"
+          csrutil status || true
+          defaults write com.apple.finder ShowHardDrivesOnDesktop -bool true
+          killall Finder || true
+          sudo "$binary" --startup-icon-setup "$(id -u)"
+          ls -la /System/Volumes/Data/.VolumeIcon.icns
+          "$binary" --finder-icon-startup-test "$out" screenshot
+          iconutil --convert iconset "$out/startup.icns" --output "$out/startup.iconset"
+          shasum "$out"/startup-?-*.png
+          # macOS must also show a rewritten file by itself, within seconds.
+          f=/System/Volumes/Data/.VolumeIcon.icns
+          shown() { sleep 20; "$binary" --icon-of / "$out/startup-shown-$1.png"; shasum "$out/startup-shown-$1.png" | cut -c1-12; }
+          standard=$(shown standard)
+          cat "$out/startup.icns" > "$f"; one=$(shown one)
+          cat "$out/APFS.icns" > "$f"; two=$(shown two)
+          echo "standard $standard, first rewrite $one, second rewrite $two"
+          test "$one" != "$standard" && test "$two" != "$one" && test "$two" != "$standard"
+          sudo "$binary" --startup-icon-remove
+          test ! -e /Library/LaunchDaemons/com.joemattiello.drivemanager.startup-icon.plist
+          test ! -e /System/Volumes/Data/.VolumeIcon.icns
       - uses: actions/upload-artifact@v4
         with:
           name: finder-icon-samples
