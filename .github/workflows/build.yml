@@ -50,25 +50,29 @@ jobs:
           iconutil --convert iconset "$out/APFS.icns" --output "$out/APFS.iconset"
           # Temporary probe: what makes macOS show a custom icon for the startup volume.
           f=/System/Volumes/Data/.VolumeIcon.icns
-          show() { "$binary" --icon-of / "$out/startup-$1.png" || true; "$binary" --icon-of /System/Volumes/Data "$out/startup-$1-data.png" || true; }
-          csrutil status || true
-          sw_vers || true
-          ls -laO / | head -40 || true
-          ls -ldO /System/Volumes/Data || true
-          ls -la "$f" /.VolumeIcon.icns || true
-          xattr -l / || true
+          defaults write com.apple.finder ShowHardDrivesOnDesktop -bool true
+          show() {
+            "$binary" --icon-of / "$out/startup-$1.png" || true
+            killall Finder || true; sleep 8
+            screencapture -x "$out/screen-$1.png" || true
+            ls -la "$f" 2>&1 || true
+            xattr -l / 2>&1 | head -5 || true
+            xattr -l /System/Volumes/Data 2>&1 | head -5 || true
+          }
           show 0-before
-          sudo cp "$out/APFS.icns" "$f" && ls -la "$f" || echo "copy refused"
-          sleep 2; show 1-file
-          sudo rm -f "$f"; cp "$out/APFS.icns" "$HOME/probe.icns"
-          sudo ln -s "$HOME/probe.icns" "$f" && ls -la "$f" || echo "link refused"
-          sleep 2; show 2-symlink
-          sudo rm -f "$f"; sudo touch "$f" && sudo chown "$(id -u)" "$f" && cat "$out/HFS+.icns" > "$f" && ls -la "$f" || echo "owned file refused"
-          sleep 2; show 3-owned
+          echo "== setIcon on / as the user"; "$binary" --finder-icon-set / || true
+          echo "== setIcon on / as root"; sudo "$binary" --finder-icon-set / || true
+          show 1-seticon-root
+          sudo rm -f "$f"; sudo xattr -d com.apple.FinderInfo /System/Volumes/Data 2>/dev/null || true
+          echo "== setIcon on the Data volume as root"; sudo "$binary" --finder-icon-set /System/Volumes/Data || true
+          show 2-seticon-data
+          sudo rm -f "$f"; sudo xattr -d com.apple.FinderInfo /System/Volumes/Data 2>/dev/null || true
+          echo "== file only, owned by the user, icon services restarted"
+          sudo touch "$f" && sudo chown "$(id -u)" "$f" && cat "$out/APFS.icns" > "$f" || echo "owned file refused"
+          sudo killall iconservicesd iconservicesagent 2>/dev/null || true
+          show 3-file-only
           sudo rm -f "$f"
-          sleep 2; show 4-after
           shasum "$out"/startup-*.png
-          ls -l "$out" "$out/APFS.iconset"
       - uses: actions/upload-artifact@v4
         with:
           name: finder-icon-samples
