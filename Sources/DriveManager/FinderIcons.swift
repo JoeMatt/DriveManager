@@ -598,12 +598,13 @@ enum FinderIconWriter {
 
     /// Finder and the icon cache go by the dates of the volume's root folder, which do not change
     /// when the icon file is replaced by one of the same name, so an updated icon could stay
-    /// unseen until the volume was mounted again. The folder is touched and Finder asked to
-    /// redraw. (The startup volume has its own way: only an administrator may touch its root.)
+    /// unseen until the volume was mounted again. So the folder is touched. (Asking Finder to
+    /// `update` the volume as well was tried: the icon file was different afterwards, which
+    /// reads as a change from outside. The startup volume has its own way: only an
+    /// administrator may touch its root.)
     private static func refresh(_ mount: String) {
         guard !FinderIconStartup.isStartup(mount) else { return }
         utimes(mount, nil)
-        FinderIconStartup.askFinder("update (POSIX file \"\(mount.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\" as alias)")
     }
 
     /// Makes `image` the volume's icon. macOS does it for every volume but the startup volume,

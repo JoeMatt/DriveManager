@@ -5,7 +5,7 @@
 ### Fixed
 
 - Live Finder icons: an updated icon could stay unseen in Finder until the volume was mounted
-  again. The volume's root folder is now touched and Finder asked to redraw after each update.
+  again. The volume's root folder is now touched after each update, which is what macOS goes by.
 - Live Finder icons: the connection type was missing at the sizes Finder shows on the desktop,
   though the preview showed it. The settings now preview the desktop and list sizes too.
 - The Mac's built-in drive showed a Mac Studio on every Mac. It now shows that Mac.
