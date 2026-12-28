@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Live Finder icons: a volume's icon in Finder drawn by Drive Manager from what it knows about
 // the drive (a picture of the hardware, free space, tags, connection, speed, health) and redrawn
@@ -85,6 +86,9 @@ struct FinderIconContent: Codable, Hashable {
     /// Nil for the standard look, so icons drawn before there was a choice are still up to date.
     var style: FinderIconStyle?
     var accent: FinderIconAccent?
+    /// Which picture file is drawn and when it was last changed, so a new photo redraws the
+    /// icon. Nil for a bundled picture or none.
+    var photo: String?
 
     /// The parts that change only when someone edits something: not free space, not health.
     var settled: FinderIconContent {
@@ -96,6 +100,7 @@ struct FinderIconContent: Codable, Hashable {
     static func make(device: Device, note: Note, volumeTags: [String], settings: VolumeIconSettings, free: Int64?, total: Int64?) -> FinderIconContent {
         var c = FinderIconContent(model: device.model, nickname: note.nickname, generic: GenericIcon.of(device), hardware: settings.hardware)
         if settings.style != .card { c.style = settings.style }
+        if settings.hardware { c.photo = Artwork.stamp(model: device.model, nickname: note.nickname) }
         if settings.accent != .auto { c.accent = settings.accent }
         if settings.space, let free, let total, total > 0 {
             let used = 1 - Double(max(0, free)) / Double(total)
@@ -180,10 +185,15 @@ enum FinderIconRules {
 
 /// The overall look of an icon.
 enum FinderIconStyle: String, Codable, CaseIterable, Identifiable {
-    case card, light, photo, ring
+    case modular, activity, dial, card, light, photo, ring
     var id: String { rawValue }
+    /// The watch-face looks, drawn by `FinderIconWatchArt`.
+    var watch: Bool { self == .modular || self == .activity || self == .dial }
     var title: String {
         switch self {
+        case .modular: "Watch: Modular"
+        case .activity: "Watch: Rings"
+        case .dial: "Watch: Dial"
         case .card: "Dark card"
         case .light: "Light card"
         case .photo: "Photo"
@@ -192,6 +202,9 @@ enum FinderIconStyle: String, Codable, CaseIterable, Identifiable {
     }
     var help: String {
         switch self {
+        case .modular: "Black, with the free space in large numerals over a bar. Connection, link speed, health, speed and two tags around it."
+        case .activity: "Black, with a ring of how full the volume is around the percentage. Connection, health and speeds in the corners."
+        case .dial: "Black, with the picture inside an open gauge and the free space under it. Connection, health and speeds in the corners."
         case .card: "A dark tile with the picture, free space, connection, speed and tags."
         case .light: "The same layout on a light tile."
         case .photo: "The picture fills the icon, with the details on a strip along the bottom."
@@ -257,9 +270,18 @@ struct FinderIconArt: View {
     var body: some View {
         Group {
             switch style {
+            case .modular, .activity, .dial: FinderIconWatchArt(content: content, picture: picture, detail: detail, style: style)
             case .card, .light: card
             case .photo: photo
             case .ring: ring
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            // At the sizes Finder shows on the desktop the older looks have no room for their
+            // row of labels, so the connection type is a badge there.
+            if detail == .medium, !style.watch, content.connection != nil {
+                Image(systemName: content.connectionSymbol).font(.system(size: 92, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 176, height: 176).background(Color.black.opacity(0.72), in: Circle()).padding(34)
             }
         }
         .frame(width: 824, height: 824)
@@ -472,8 +494,10 @@ struct FinderIconArt: View {
 struct FinderIconPreview: View {
     var content: FinderIconContent
     var size: CGFloat = 128
+    /// Which of the three drawings to show: Finder uses a simpler one at smaller sizes.
+    var detail = FinderIconArt.Detail.full
     var body: some View {
-        FinderIconArt(content: content, picture: FinderIconRenderer.picture(for: content))
+        FinderIconArt(content: content, picture: FinderIconRenderer.picture(for: content), detail: detail)
             .frame(width: 1024, height: 1024)
             .scaleEffect(size / 1024)
             .frame(width: size, height: size)
@@ -572,6 +596,16 @@ enum FinderIconWriter {
         FinderIconStartup.isStartup(mount) && FinderIconStartup.damaged(current)
     }
 
+    /// Finder and the icon cache go by the dates of the volume's root folder, which do not change
+    /// when the icon file is replaced by one of the same name, so an updated icon could stay
+    /// unseen until the volume was mounted again. The folder is touched and Finder asked to
+    /// redraw. (The startup volume has its own way: only an administrator may touch its root.)
+    private static func refresh(_ mount: String) {
+        guard !FinderIconStartup.isStartup(mount) else { return }
+        utimes(mount, nil)
+        FinderIconStartup.askFinder("update (POSIX file \"\(mount.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\" as alias)")
+    }
+
     /// Makes `image` the volume's icon. macOS does it for every volume but the startup volume,
     /// where only an administrator may; there the icon file set up once is rewritten in place.
     private static func set(_ image: NSImage, mount: String) -> Bool {
@@ -612,6 +646,7 @@ enum FinderIconWriter {
         guard let written = try? read(mount) else {
             return .failed("The icon was set but its file could not be read back.")
         }
+        refresh(mount)
         if expecting == nil, !backedUp { try? FileManager.default.removeItem(at: backup) }
         return .written(hash: FinderIconFiles.hash(written), backedUp: backedUp)
     }
@@ -656,6 +691,7 @@ enum FinderIconWriter {
         } else {
             guard NSWorkspace.shared.setIcon(nil, forFile: mount, options: []) else { return .failed("macOS would not remove the icon from this volume.") }
         }
+        refresh(mount)
         return .removed
     }
 }
@@ -759,10 +795,14 @@ enum FinderIconStartup {
     /// Not confirmed by CI, where nobody can answer that question: there Finder showed the new
     /// icon only after it was started again.
     @discardableResult
-    static func nudgeFinder() -> Bool {
+    static func nudgeFinder() -> Bool { askFinder("update startup disk") }
+
+    /// Sends Finder one command and waits for it, at most 15 seconds.
+    @discardableResult
+    static func askFinder(_ command: String) -> Bool {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", "with timeout of 15 seconds", "-e", "tell application \"Finder\" to update startup disk", "-e", "end timeout"]
+        process.arguments = ["-e", "with timeout of 15 seconds", "-e", "tell application \"Finder\" to " + command, "-e", "end timeout"]
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { return false }
@@ -866,6 +906,23 @@ extension Store {
                                      writable: v.mount.map(FinderIconRules.writable) ?? false,
                                      timeMachine: v.mount.map(FinderIconRules.timeMachine) ?? false,
                                      startupReady: v.mount.map(FinderIconStartup.isStartup) == true && FinderIconStartup.ready())
+    }
+
+    /// Lets the user pick their own picture of a drive, which replaces the bundled one.
+    func chooseDrivePhoto(_ d: Device) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .heic]
+        panel.message = "Choose a picture of \(d.model)"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Artwork.setCustomPhoto(url, model: d.model, nickname: note(d).nickname)
+        objectWillChange.send()
+        updateFinderIcons()
+    }
+
+    func removeDrivePhoto(_ d: Device) {
+        Artwork.setCustomPhoto(nil, model: d.model, nickname: note(d).nickname)
+        objectWillChange.send()
+        updateFinderIcons()
     }
 
     /// The button beside the startup volume's icon settings: asks for an administrator password.
@@ -1043,8 +1100,17 @@ struct FinderIconControls: View {
                     .help("Draws this volume's icon in Finder from the choices below and keeps it up to date. The icon is a small file stored on the volume. An icon the volume already has is kept and put back when you turn this off.")
                 if settings.enabled {
                     HStack(alignment: .top, spacing: 10) {
-                        FinderIconPreview(content: store.iconContent(device, volume, settings), size: 112)
-                            .help("The icon at Finder's largest sizes. Smaller sizes show the picture and the space bar only.")
+                        let content = store.iconContent(device, volume, settings)
+                        VStack(spacing: 4) {
+                            FinderIconPreview(content: content, size: 112)
+                                .help("The icon at Finder's largest sizes, as in Get Info, Quick Look and large icon views.")
+                            HStack(alignment: .bottom, spacing: 8) {
+                                FinderIconPreview(content: content, size: 64, detail: .medium)
+                                    .help("The icon as Finder draws it on the desktop and in icon views. It shows less than the large one.")
+                                FinderIconPreview(content: content, size: 24, detail: .small)
+                                    .help("The icon as Finder draws it in lists and the sidebar.")
+                            }
+                        }
                         VStack(alignment: .leading, spacing: 2) {
                             Picker("Style", selection: choice(\.style)) {
                                 ForEach(FinderIconStyle.allCases) { Text($0.title).tag($0) }
@@ -1056,6 +1122,16 @@ struct FinderIconControls: View {
                             .controlSize(.small).help("The colour of the space bar or gauge. Over 90% full it is red whatever is chosen.")
                             ForEach(VolumeIconSettings.options, id: \.title) { option in
                                 Toggle(option.title, isOn: binding(option.path)).toggleStyle(.checkbox).controlSize(.small).help(option.help)
+                            }
+                            if volume.machine == nil, settings.hardware {
+                                HStack(spacing: 6) {
+                                    Button("Choose Photo…") { store.chooseDrivePhoto(device) }
+                                        .help("Use your own picture of this drive, here and in the window. Without one, a bundled product photo is used when the model is known, otherwise a drawn drive.")
+                                    if Artwork.customPhoto(model: device.model, nickname: store.note(device).nickname) != nil {
+                                        Button("Remove Photo") { store.removeDrivePhoto(device) }
+                                    }
+                                }
+                                .controlSize(.small)
                             }
                         }
                     }
@@ -1140,7 +1216,7 @@ enum FinderIconSamples {
         let styles = FinderIconStyle.allCases
         // One row per style, one column per sample.
         let grid = styles.map { style in columns.map { image(styled($0, style), pixels: 512) } }
-        let accents = FinderIconAccent.allCases.map { ($0.title, image(styled(0, .card, $0), pixels: 512), image(styled(1, .ring, $0), pixels: 512)) }
+        let accents = FinderIconAccent.allCases.map { ($0.title, image(styled(0, .modular, $0), pixels: 512), image(styled(1, .activity, $0), pixels: 512)) }
         let small = [256, 128, 64, 32, 16]
         let sizes = styles.map { style in small.map { image(styled(0, style), pixels: $0) } }
         let sheet = VStack(alignment: .leading, spacing: 26) {
@@ -1156,7 +1232,7 @@ enum FinderIconSamples {
                     }
                 }
             }
-            caption("Colours, on the dark card and the gauge")
+            caption("Colours, on Watch: Modular and Watch: Rings. Standard is green, turning orange from 75% full and red over 90%.")
             HStack(spacing: 14) {
                 ForEach(0..<accents.count, id: \.self) { i in
                     VStack(spacing: 4) {

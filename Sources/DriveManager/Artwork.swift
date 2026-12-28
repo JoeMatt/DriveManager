@@ -5,20 +5,57 @@ import AppKit
 /// into ~/Library/Application Support/DriveManager/photos/. Otherwise a bundled product shot is used.
 enum Artwork {
     private static let stock: [(match: String, file: String)] = [
-        ("APPLE SSD", "mac-studio.png"), ("Portable SSD X5", "samsung-x5.png"), ("Expansion", "seagate-expansion.png"),
+        ("Portable SSD X5", "samsung-x5.png"), ("Expansion", "seagate-expansion.png"),
         ("Drobo", "drobo-8d.png"), ("Extreme", "sandisk-extreme.jpg"), ("B75", "sp-b75-pro.jpg"), ("SABRENT DISK", "sabrent-4bay.jpg"),
     ]
     static let photosDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("DriveManager/photos")
     private static var cache: [String: NSImage?] = [:]
 
+    private static let kinds = ["png", "jpg", "jpeg", "heic"]
+
+    /// File names a drive's own photo may have: its nickname, then its model.
+    private static func names(model: String, nickname: String) -> [String] {
+        [nickname, model].map { $0.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") }.filter { !$0.isEmpty }
+    }
+
+    /// The user's own picture of a drive, in `photosDir`.
+    static func customPhoto(model: String, nickname: String) -> URL? {
+        for name in names(model: model, nickname: nickname) {
+            for kind in kinds {
+                let url = photosDir.appendingPathComponent("\(name).\(kind)")
+                if FileManager.default.fileExists(atPath: url.path) { return url }
+            }
+        }
+        return nil
+    }
+
+    /// Copies `source` in as the drive's own picture, or removes the one it has.
+    static func setCustomPhoto(_ source: URL?, model: String, nickname: String) {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: photosDir, withIntermediateDirectories: true)
+        for name in names(model: model, nickname: nickname) {
+            for kind in kinds { try? fm.removeItem(at: photosDir.appendingPathComponent("\(name).\(kind)")) }
+        }
+        if let source, let name = names(model: model, nickname: nickname).first {
+            try? fm.copyItem(at: source, to: photosDir.appendingPathComponent("\(name).\(source.pathExtension.lowercased())"))
+        }
+        forgetCache()
+    }
+
+    /// Changes when the drive's own picture does, so what is drawn from it can be redrawn.
+    static func stamp(model: String, nickname: String) -> String? {
+        guard let url = customPhoto(model: model, nickname: nickname) else { return nil }
+        let changed = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        return url.lastPathComponent + "@" + String(Int(changed?.timeIntervalSince1970 ?? 0))
+    }
+
     static func image(model: String, nickname: String) -> NSImage? {
         let key = model + "|" + nickname
         if let hit = cache[key] { return hit }
-        var found: NSImage?
-        if !nickname.isEmpty {
-            for ext in ["png", "jpg", "jpeg", "heic"] where found == nil {
-                found = NSImage(contentsOf: photosDir.appendingPathComponent("\(nickname).\(ext)"))
-            }
+        var found = customPhoto(model: model, nickname: nickname).flatMap { NSImage(contentsOf: $0) }
+        if found == nil, model.localizedCaseInsensitiveContains("APPLE SSD") {
+            // The Mac's own built-in drive: the picture macOS has of this Mac, whichever it is.
+            found = NSImage(named: NSImage.computerName)
         }
         if found == nil, let file = stock.first(where: { model.localizedCaseInsensitiveContains($0.match) })?.file,
            let dir = Bundle.main.resourceURL?.appendingPathComponent("Artwork") {
