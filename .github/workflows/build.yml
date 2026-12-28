@@ -63,11 +63,19 @@ jobs:
           # macOS must also show a rewritten file by itself, within seconds.
           f=/System/Volumes/Data/.VolumeIcon.icns
           shown() { sleep 20; "$binary" --icon-of / "$out/startup-shown-$1.png"; shasum "$out/startup-shown-$1.png" | cut -c1-12; }
-          standard=$(shown standard)
-          cat "$out/startup.icns" > "$f"; one=$(shown one)
-          cat "$out/APFS.icns" > "$f"; two=$(shown two)
+          job=system/com.joemattiello.drivemanager.startup-icon
+          state() { stat -f "Data root changed %Sm" /System/Volumes/Data; sudo launchctl print "$job" | grep -E "state =|runs =|last exit" || true; }
+          standard=$(shown standard); state
+          cat "$out/startup.icns" > "$f"; one=$(shown one); state
+          cat "$out/APFS.icns" > "$f"; two=$(shown two); state
           echo "standard $standard, first rewrite $one, second rewrite $two"
-          test "$one" != "$standard" && test "$two" != "$one" && test "$two" != "$standard"
+          if [ "$one" = "$standard" ] || [ "$two" = "$one" ] || [ "$two" = "$standard" ]; then
+            echo "macOS did not show the rewritten icon"
+            cat /Library/LaunchDaemons/com.joemattiello.drivemanager.startup-icon.plist
+            sudo launchctl print "$job" || true
+            sudo touch /System/Volumes/Data; echo "after touch by hand: $(shown hand)"
+            exit 1
+          fi
           sudo "$binary" --startup-icon-remove
           test ! -e /Library/LaunchDaemons/com.joemattiello.drivemanager.startup-icon.plist
           test ! -e /System/Volumes/Data/.VolumeIcon.icns
