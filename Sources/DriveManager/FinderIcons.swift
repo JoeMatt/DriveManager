@@ -142,8 +142,7 @@ enum FinderIconRules {
                       startupReady: Bool = false) -> String? {
         guard d.connected else { return "Not plugged in." }
         guard let mount = v.mount else { return "Not mounted. The icon is drawn when the volume is mounted." }
-        if mount == FinderIconStartup.dataMount { return "This is the data half of the startup volume. Set the icon on the startup volume itself." }
-        if mount == FinderIconStartup.mount {
+        if FinderIconStartup.isStartup(mount) {
             // Its icon file is not on the sealed system volume, so the checks below do not apply.
             guard startupReady else { return FinderIconStartup.setupNeeded }
             return failing ? "This drive is flagged as failing; not writing to it." : nil
@@ -561,7 +560,7 @@ enum FinderIconWriter {
     }
 
     private static func file(_ mount: String) -> URL {
-        mount == FinderIconStartup.mount ? URL(fileURLWithPath: FinderIconStartup.file)
+        FinderIconStartup.isStartup(mount) ? URL(fileURLWithPath: FinderIconStartup.file)
             : URL(fileURLWithPath: mount).appendingPathComponent(FinderIconFiles.iconName)
     }
 
@@ -570,13 +569,13 @@ enum FinderIconWriter {
     /// icon someone else put there. (Someone else's replaces the file, which then is not ours
     /// to write and is never reached here.)
     private static func ours(_ current: Data, _ mount: String) -> Bool {
-        mount == FinderIconStartup.mount && FinderIconStartup.damaged(current)
+        FinderIconStartup.isStartup(mount) && FinderIconStartup.damaged(current)
     }
 
     /// Makes `image` the volume's icon. macOS does it for every volume but the startup volume,
     /// where only an administrator may; there the icon file set up once is rewritten in place.
     private static func set(_ image: NSImage, mount: String) -> Bool {
-        guard mount == FinderIconStartup.mount else { return NSWorkspace.shared.setIcon(image, forFile: mount, options: []) }
+        guard FinderIconStartup.isStartup(mount) else { return NSWorkspace.shared.setIcon(image, forFile: mount, options: []) }
         guard let data = FinderIconStartup.icns(image) else { return false }
         return FinderIconStartup.overwrite(data)
     }
@@ -631,7 +630,7 @@ enum FinderIconWriter {
         let current: Data?
         do { current = try read(mount) } catch { return .failed("The volume's icon could not be read, so it was left as it is.") }
         guard let current, FinderIconFiles.hash(current) == expecting || ours(current, mount) else { return .changedOutside }
-        if mount == FinderIconStartup.mount {
+        if FinderIconStartup.isStartup(mount) {
             // The file stays (removing it takes an administrator); the icon it held before goes
             // back into it. After the one-time setup that is always there: the standard icon,
             // or the startup volume's own.
@@ -674,6 +673,9 @@ enum FinderIconStartup {
     static let mount = "/"
     static let dataMount = "/System/Volumes/Data"
     static let file = dataMount + "/" + FinderIconFiles.iconName
+    /// Drive Manager lists the startup disk by its Data volume, under the name Macintosh HD;
+    /// either mount point means the startup volume, and the icon is the one shown for `/`.
+    static func isStartup(_ mount: String) -> Bool { mount == self.mount || mount == dataMount }
     static let jobLabel = "com.joemattiello.drivemanager.startup-icon"
     static let jobFile = "/Library/LaunchDaemons/\(jobLabel).plist"
 
@@ -863,7 +865,7 @@ extension Store {
         return FinderIconRules.block(volume: v, device: d, failing: FinderIconRules.failing(d, note(d)),
                                      writable: v.mount.map(FinderIconRules.writable) ?? false,
                                      timeMachine: v.mount.map(FinderIconRules.timeMachine) ?? false,
-                                     startupReady: v.mount == FinderIconStartup.mount && FinderIconStartup.ready())
+                                     startupReady: v.mount.map(FinderIconStartup.isStartup) == true && FinderIconStartup.ready())
     }
 
     /// The button beside the startup volume's icon settings: asks for an administrator password.
