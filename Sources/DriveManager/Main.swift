@@ -51,6 +51,10 @@ enum Main {
             // DriveManager --finder-icon-samples <folder>: draws sample Finder icons there, to look at
             exit(MainActor.assumeIsolated { FinderIconSamples.write(to: CommandLine.arguments[i + 1]) } ? 0 : 1)
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--icon-of"), CommandLine.arguments.count > i + 2 {
+            // DriveManager --icon-of <path> <png>: saves the icon macOS shows for a file or volume
+            exit(MainActor.assumeIsolated { FinderIconSamples.writeIcon(of: CommandLine.arguments[i + 1], to: CommandLine.arguments[i + 2]) } ? 0 : 1)
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--finder-icon-test"), CommandLine.arguments.count > i + 1 {
             // DriveManager --finder-icon-test <scratch volume> [<copy of the icon file>]: sets, updates
             // and removes an icon on a volume made for the test. Replaces any icon that volume has.
