@@ -746,15 +746,24 @@ enum FinderIconStartup {
         guard descriptor >= 0 else { return false }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         do { try handle.write(contentsOf: data); try handle.synchronize() } catch { return false }
-        // The system job makes macOS reread the file within half a minute. Finder is then told
-        // to look again, since it does not redraw an icon it is already showing by itself.
-        for delay in [40.0, 75.0] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { nudgeFinder() } }
+        // The system job makes macOS reread the file within half a minute. Finder is then asked
+        // to redraw, since it does not replace an icon it is already showing by itself.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 45) { nudgeFinder() }
         return true
     }
 
-    static func nudgeFinder() {
-        NSWorkspace.shared.noteFileSystemChanged(mount)
-        NSWorkspace.shared.noteFileSystemChanged(dataMount)
+    /// Asks Finder to redraw the startup volume. macOS asks the user once whether Drive Manager
+    /// may control Finder; if they decline, Finder shows the new icon when it next starts.
+    @discardableResult
+    static func nudgeFinder() -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", "tell application \"Finder\" to update startup disk"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return false }
+        process.waitUntilExit()
+        return process.terminationStatus == 0
     }
 
     /// The one-time step, run as root (`sudo DriveManager --startup-icon-setup`): gives the
@@ -1226,7 +1235,7 @@ enum FinderIconSamples {
         _ = writeIcon(of: mount, to: dir.appendingPathComponent("startup-2-updated.png").path)
         if screenshot {
             // What a user would see: first after the system job has had time, then after
-            // Finder was told to look again, then in a Finder started afresh.
+            // Finder was asked to redraw, then in a Finder started afresh.
             func run(_ tool: String, _ arguments: String...) {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: tool)
@@ -1237,8 +1246,8 @@ enum FinderIconSamples {
             func capture(_ name: String) { run("/usr/sbin/screencapture", "-x", dir.appendingPathComponent(name).path) }
             run("/bin/sleep", "45")
             capture("startup-desktop-1-waited.png")
-            FinderIconStartup.nudgeFinder()
-            RunLoop.main.run(until: Date().addingTimeInterval(8))
+            print(FinderIconStartup.nudgeFinder() ? "Finder was asked to redraw" : "Finder could not be asked to redraw")
+            run("/bin/sleep", "8")
             capture("startup-desktop-2-told.png")
             run("/usr/bin/killall", "Finder")
             run("/bin/sleep", "10")

@@ -44,6 +44,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>SUEnableAutomaticChecks</key><true/>
 <key>SUAutomaticallyUpdate</key><false/>
 <key>NSBonjourServices</key><array><string>_drivelink._tcp</string><string>_smb._tcp</string><string>_afpovertcp._tcp</string><string>_nfs._tcp</string></array>
+<key>NSAppleEventsUsageDescription</key><string>Drive Manager asks Finder to redraw the startup volume after updating its live icon.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Drive Manager finds other Macs you have paired, to show and manage their drives, and file servers whose shares it can mount.</string>
 </dict></plist>
 P
