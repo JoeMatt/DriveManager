@@ -8,12 +8,21 @@
   most of the time when its server no longer answers. Remove now always works, and a pencil button
   edits the address.
 - A share on a paired Mac follows that Mac when macOS changes its network name.
+- Live Finder icons: an updated icon could stay unseen in Finder until the volume was mounted
+  again. The volume's root folder is now touched after each update, which is what macOS goes by.
+- Live Finder icons: the connection type was missing at the sizes Finder shows on the desktop,
+  though the preview showed it. The settings now preview the desktop and list sizes too.
+- The Mac's built-in drive showed a Mac Studio on every Mac. It now shows that Mac.
 
 - Live Finder icon on the startup volume: macOS kept showing the old icon after an update. The
   system job from the one-time setup now checks every 30 seconds instead of watching the file,
   which never triggered, and Finder is asked to redraw. Run the setup again to get the new job.
 
 ### Added
+
+- Live Finder icons: three watch-face styles (Modular, Rings, Dial) with one large value, a ring
+  or bar gauge and corner readouts on black.
+- Choose Photo: pick your own picture of a drive from the icon settings.
 
 - Slow link warning: reads the rating from a USB-C cable's e-marker chip, so a slow cable is named
   as the cause and a fast one is cleared. Thunderbolt and USB4 links are now checked against what

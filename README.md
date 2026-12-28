@@ -53,9 +53,11 @@ app to quit; let those operations finish before choosing a close action that qui
 Select a drive and, under a volume, turn on **Live Finder icon**. Drive Manager then draws that
 volume's icon in Finder and redraws it when what it shows changes. Each volume has its own choices:
 
-- **Style**: dark card, light card, photo (the hardware fills the icon) or gauge (a ring of how
-  full the volume is).
+- **Style**: three watch-face looks on black (Modular: the free space in large numerals over a
+  bar; Rings: a ring of how full the volume is; Dial: the picture inside an open gauge), or the
+  dark card, light card, photo and gauge.
 - **Colour**: the colour of the space bar or gauge. Over 90% full it is red whatever is chosen.
+- **Choose Photo…**: your own picture of the drive, when the bundled one is wrong or missing.
 - **Photo of the hardware**: your own photo or the bundled product shot, otherwise a drawn drive.
 - **Free space**: a bar of how full the volume is, and how much is free.
 - **Tags**: the drive's and the volume's tags, as pills.
