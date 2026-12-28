@@ -142,8 +142,7 @@ enum FinderIconRules {
                       startupReady: Bool = false) -> String? {
         guard d.connected else { return "Not plugged in." }
         guard let mount = v.mount else { return "Not mounted. The icon is drawn when the volume is mounted." }
-        if mount == FinderIconStartup.dataMount { return "This is the data half of the startup volume. Set the icon on the startup volume itself." }
-        if mount == FinderIconStartup.mount {
+        if FinderIconStartup.isStartup(mount) {
             // Its icon file is not on the sealed system volume, so the checks below do not apply.
             guard startupReady else { return FinderIconStartup.setupNeeded }
             return failing ? "This drive is flagged as failing; not writing to it." : nil
@@ -561,7 +560,7 @@ enum FinderIconWriter {
     }
 
     private static func file(_ mount: String) -> URL {
-        mount == FinderIconStartup.mount ? URL(fileURLWithPath: FinderIconStartup.file)
+        FinderIconStartup.isStartup(mount) ? URL(fileURLWithPath: FinderIconStartup.file)
             : URL(fileURLWithPath: mount).appendingPathComponent(FinderIconFiles.iconName)
     }
 
@@ -570,13 +569,13 @@ enum FinderIconWriter {
     /// icon someone else put there. (Someone else's replaces the file, which then is not ours
     /// to write and is never reached here.)
     private static func ours(_ current: Data, _ mount: String) -> Bool {
-        mount == FinderIconStartup.mount && FinderIconStartup.damaged(current)
+        FinderIconStartup.isStartup(mount) && FinderIconStartup.damaged(current)
     }
 
     /// Makes `image` the volume's icon. macOS does it for every volume but the startup volume,
     /// where only an administrator may; there the icon file set up once is rewritten in place.
     private static func set(_ image: NSImage, mount: String) -> Bool {
-        guard mount == FinderIconStartup.mount else { return NSWorkspace.shared.setIcon(image, forFile: mount, options: []) }
+        guard FinderIconStartup.isStartup(mount) else { return NSWorkspace.shared.setIcon(image, forFile: mount, options: []) }
         guard let data = FinderIconStartup.icns(image) else { return false }
         return FinderIconStartup.overwrite(data)
     }
@@ -631,7 +630,7 @@ enum FinderIconWriter {
         let current: Data?
         do { current = try read(mount) } catch { return .failed("The volume's icon could not be read, so it was left as it is.") }
         guard let current, FinderIconFiles.hash(current) == expecting || ours(current, mount) else { return .changedOutside }
-        if mount == FinderIconStartup.mount {
+        if FinderIconStartup.isStartup(mount) {
             // The file stays (removing it takes an administrator); the icon it held before goes
             // back into it. After the one-time setup that is always there: the standard icon,
             // or the startup volume's own.
@@ -667,13 +666,16 @@ enum FinderIconWriter {
 /// administrator, once (`setUp`); after that the file belongs to the user and Drive Manager
 /// rewrites its contents like any other file. macOS only looks at the file again when the Data
 /// volume's root folder changes, which also takes an administrator, so `setUp` adds a system
-/// job that runs `touch` on that folder whenever the file is rewritten. It runs nothing of
-/// Drive Manager's and takes no input. System Integrity Protection and the sealed volume are
+/// job that every half minute runs `touch` on that folder if the file is newer than it. It
+/// runs nothing of Drive Manager's and takes no input. System Integrity Protection and the sealed volume are
 /// not touched or changed.
 enum FinderIconStartup {
     static let mount = "/"
     static let dataMount = "/System/Volumes/Data"
     static let file = dataMount + "/" + FinderIconFiles.iconName
+    /// Drive Manager lists the startup disk by its Data volume, under the name Macintosh HD;
+    /// either mount point means the startup volume, and the icon is the one shown for `/`.
+    static func isStartup(_ mount: String) -> Bool { mount == self.mount || mount == dataMount }
     static let jobLabel = "com.joemattiello.drivemanager.startup-icon"
     static let jobFile = "/Library/LaunchDaemons/\(jobLabel).plist"
 
@@ -746,7 +748,26 @@ enum FinderIconStartup {
         guard descriptor >= 0 else { return false }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         do { try handle.write(contentsOf: data); try handle.synchronize() } catch { return false }
+        // The system job makes macOS reread the file within half a minute. Finder is then asked
+        // to redraw, since it does not replace an icon it is already showing by itself.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 45) { nudgeFinder() }
         return true
+    }
+
+    /// Asks Finder to redraw the startup volume. macOS asks the user once whether Drive Manager
+    /// may control Finder; if they decline, Finder shows the new icon when it next starts.
+    /// Not confirmed by CI, where nobody can answer that question: there Finder showed the new
+    /// icon only after it was started again.
+    @discardableResult
+    static func nudgeFinder() -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", "with timeout of 15 seconds", "-e", "tell application \"Finder\" to update startup disk", "-e", "end timeout"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return false }
+        process.waitUntilExit()
+        return process.terminationStatus == 0
     }
 
     /// The one-time step, run as root (`sudo DriveManager --startup-icon-setup`): gives the
@@ -767,7 +788,10 @@ enum FinderIconStartup {
             print("The icon file \(file) could not be handed to user \(owner)."); return false
         }
         // The job that makes macOS look at the file again after each rewrite.
-        let job: [String: Any] = ["Label": jobLabel, "ProgramArguments": ["/usr/bin/touch", dataMount], "WatchPaths": [file]]
+        // Every half minute: if the file is newer than the folder, touch the folder. (launchd's
+        // own file watching was tried first and never fires for this file.)
+        let check = "[ -n \"$(/usr/bin/find \(file) -newer \(dataMount))\" ] && /usr/bin/touch \(dataMount)"
+        let job: [String: Any] = ["Label": jobLabel, "ProgramArguments": ["/bin/sh", "-c", check], "StartInterval": 30, "RunAtLoad": true]
         launchctl("bootout", "system/" + jobLabel)
         guard let data = try? PropertyListSerialization.data(fromPropertyList: job, format: .xml, options: 0),
               (try? data.write(to: URL(fileURLWithPath: jobFile), options: .atomic)) != nil,
@@ -841,7 +865,7 @@ extension Store {
         return FinderIconRules.block(volume: v, device: d, failing: FinderIconRules.failing(d, note(d)),
                                      writable: v.mount.map(FinderIconRules.writable) ?? false,
                                      timeMachine: v.mount.map(FinderIconRules.timeMachine) ?? false,
-                                     startupReady: v.mount == FinderIconStartup.mount && FinderIconStartup.ready())
+                                     startupReady: v.mount.map(FinderIconStartup.isStartup) == true && FinderIconStartup.ready())
     }
 
     /// The button beside the startup volume's icon settings: asks for an administrator password.
@@ -1214,15 +1238,24 @@ enum FinderIconSamples {
         } else { check("cutting the file short", false) }
         _ = writeIcon(of: mount, to: dir.appendingPathComponent("startup-2-updated.png").path)
         if screenshot {
-            // Given time to notice the new file, without help: this is what a user would see.
-            for (tool, arguments) in [("/bin/sleep", ["20"]),
-                                      ("/usr/sbin/screencapture", ["-x", dir.appendingPathComponent("startup-desktop.png").path])] {
+            // What a user would see: first after the system job has had time, then after
+            // Finder was asked to redraw, then in a Finder started afresh.
+            func run(_ tool: String, _ arguments: String...) {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: tool)
                 process.arguments = arguments
                 try? process.run()
                 process.waitUntilExit()
             }
+            func capture(_ name: String) { run("/usr/sbin/screencapture", "-x", dir.appendingPathComponent(name).path) }
+            run("/bin/sleep", "45")
+            capture("startup-desktop-1-waited.png")
+            print(FinderIconStartup.nudgeFinder() ? "Finder was asked to redraw" : "Finder could not be asked to redraw")
+            run("/bin/sleep", "8")
+            capture("startup-desktop-2-told.png")
+            run("/usr/bin/killall", "Finder")
+            run("/bin/sleep", "10")
+            capture("startup-desktop-3-relaunched.png")
         }
         check("turning it off succeeds", FinderIconWriter.remove(mount: mount, expecting: hash, backup: backup) == .removed)
         check("the icon the volume had is back, byte for byte", original != nil && (try? Data(contentsOf: file)) == original)

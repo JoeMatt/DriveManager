@@ -76,10 +76,11 @@ final class FinderIconTests: XCTestCase {
         XCTAssertNotNil(block(volume, device(connected: false)))
         var v = volume; v.mount = nil
         XCTAssertEqual(block(v)?.hasPrefix("Not mounted"), true)
-        v = volume; v.mount = "/System/Volumes/Data"
-        XCTAssertEqual(block(v)?.contains("startup"), true)
-        // The startup volume waits for its one-time administrator step, and says which.
-        v = volume; v.mount = "/"; v.fs = "APFS"
+        // The startup volume, which the scanner lists by its Data volume, waits for its one-time
+        // administrator step, and says which.
+        v = volume; v.mount = "/"
+        XCTAssertEqual(block(v)?.contains("--startup-icon-setup"), true)
+        v = volume; v.mount = "/System/Volumes/Data"; v.roles = ["Data"]
         XCTAssertEqual(block(v)?.contains("--startup-icon-setup"), true)
         XCTAssertNil(FinderIconRules.block(volume: v, device: device(), failing: false, writable: false, startupReady: true))
         XCTAssertEqual(FinderIconRules.block(volume: v, device: device(), failing: true, writable: false, startupReady: true)?.contains("failing"), true)

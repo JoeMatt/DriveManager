@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- Live Finder icon on the startup volume: macOS kept showing the old icon after an update. The
+  system job from the one-time setup now checks every 30 seconds instead of watching the file,
+  which never triggered, and Finder is asked to redraw. Run the setup again to get the new job.
+
 ### Added
 
 - Slow link warning: reads the rating from a USB-C cable's e-marker chip, so a slow cable is named
@@ -10,7 +16,7 @@
 - Live Finder icons: four styles (dark card, light card, photo, gauge) and a choice of colour
   per volume.
 - Live Finder icons on the startup volume, after a one-time administrator step
-  (`--startup-icon-setup`, or the Set Up button). The icon file lives on the Data volume, with a small system job that tells macOS when it changed; the
+  (`--startup-icon-setup`, or the Set Up button). The icon file lives on the Data volume, with a small system job that makes macOS show each update within half a minute; the
   sealed system volume and System Integrity Protection are not touched.
 - Added live Finder icons: a per-volume setting that draws the volume's icon in Finder with
   the hardware photo, free space, tags, connection type, link speed, measured speed and health,
