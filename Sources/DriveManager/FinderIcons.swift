@@ -754,11 +754,13 @@ enum FinderIconStartup {
 
     /// Asks Finder to redraw the startup volume. macOS asks the user once whether Drive Manager
     /// may control Finder; if they decline, Finder shows the new icon when it next starts.
+    /// Not confirmed by CI, where nobody can answer that question: there Finder showed the new
+    /// icon only after it was started again.
     @discardableResult
     static func nudgeFinder() -> Bool {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", "tell application \"Finder\" to update startup disk"]
+        process.arguments = ["-e", "with timeout of 15 seconds", "-e", "tell application \"Finder\" to update startup disk", "-e", "end timeout"]
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { return false }

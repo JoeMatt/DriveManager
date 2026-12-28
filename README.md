@@ -83,7 +83,10 @@ This creates that file holding the icon the volume shows now, and lets your acco
 one file. It also adds a system job (`/Library/LaunchDaemons/com.joemattiello.drivemanager.startup-icon.plist`)
 that every 30 seconds runs `touch /System/Volumes/Data` if the file is newer than that folder,
 because macOS only looks at the file again when the folder changes. A new icon therefore shows
-within about half a minute. Nothing else changes, and System Integrity
+within about half a minute in apps that ask for it. A Finder that is already running keeps the
+picture it has, so Drive Manager then asks Finder to redraw the startup volume; macOS asks once
+whether it may control Finder. If Finder still shows the old icon, it shows the new one the next
+time it starts (log out and in, or `killall Finder`). Nothing else changes, and System Integrity
 Protection stays as it is. From then on
 Drive Manager updates the icon without a password. Turning the setting off puts the earlier icon
 back into the file. To remove the file and the job as well, run the same command with `--startup-icon-remove`.

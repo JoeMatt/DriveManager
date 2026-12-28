@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- Live Finder icon on the startup volume: macOS kept showing the old icon after an update. The
+  system job from the one-time setup now checks every 30 seconds instead of watching the file,
+  which never triggered, and Finder is asked to redraw. Run the setup again to get the new job.
+
 ### Added
 
 - Slow link warning: reads the rating from a USB-C cable's e-marker chip, so a slow cable is named
