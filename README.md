@@ -148,6 +148,11 @@ Nothing here has been run on a real network yet.
   network changes. When its server has not answered for about a minute the share is unmounted, and
   it is mounted again as soon as the server answers. A lost share with files open stays mounted
   unless you turn on "Even when files on them are open".
+- **A Mac that changes its name.** macOS renames a Mac on the network when it sees the name taken
+  (`studio.local` becomes `studio-2.local`). A paired Mac tells this one which names it answers to
+  now, and its shares that stopped answering move to the new name by themselves. macOS may ask you
+  to sign in once under the new name, because the keychain stores passwords per server name. Only
+  a paired Mac is followed; for any other server use the pencil button to change the address.
 - **Restarting the Mac that has the drives.** When that Mac restarts or shuts down from the Apple
   menu, Drive Manager on it tells the paired Macs connected to it (see above). Each unmounts that
   Mac's shares, waiting while files are open, and answers; the restart goes ahead when all have

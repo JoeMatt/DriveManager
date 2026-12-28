@@ -41,8 +41,8 @@ struct ShareAway: Equatable {
 }
 
 enum ShareHosts {
-    private static func isAddress(_ s: String) -> Bool { s.contains(":") || s.allSatisfy { $0.isNumber || $0 == "." } }
-    private static func tidy(_ s: String) -> String {
+    static func isAddress(_ s: String) -> Bool { s.contains(":") || s.allSatisfy { $0.isNumber || $0 == "." } }
+    static func tidy(_ s: String) -> String {
         let t = s.lowercased()
         return t.hasSuffix(".") ? String(t.dropLast()) : t
     }
@@ -50,7 +50,7 @@ enum ShareHosts {
     /// Every name and address this Mac answers to. Can take a moment: call off the main thread.
     static func ownNames() -> [String] {
         let host = Host.current()
-        var names = Set((host.names + host.addresses + [ProcessInfo.processInfo.hostName, host.localizedName ?? ""]).map(tidy))
+        var names = Set((host.names + host.addresses + [ProcessInfo.processInfo.hostName, host.localizedName ?? "", localName() ?? ""]).map(tidy))
         names = names.filter { !$0.isEmpty && $0 != "localhost" && !$0.hasPrefix("127.") && $0 != "::1" && !$0.hasPrefix("fe80") }
         return names.sorted()
     }

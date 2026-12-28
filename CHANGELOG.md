@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- A saved network share could not be removed while Drive Manager was trying to mount it, which is
+  most of the time when its server no longer answers. Remove now always works, and a pencil button
+  edits the address.
+- A share on a paired Mac follows that Mac when macOS changes its network name.
 - Live Finder icons: an updated icon could stay unseen in Finder until the volume was mounted
   again. The volume's root folder is now touched after each update, which is what macOS goes by.
 - Live Finder icons: the connection type was missing at the sizes Finder shows on the desktop,

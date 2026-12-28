@@ -88,4 +88,36 @@ final class NetworkShareTests: XCTestCase {
         XCTAssertEqual(NetworkShares.name("smb://studio.lan/Media"), "Media")
         XCTAssertEqual(NetworkShares.name("nfs://nas.local/volume1/backups"), "backups")
     }
+
+    func testBonjourNumbersAreSetAsideWhenComparingNames() {
+        XCTAssertEqual(ShareHosts.base("studio-2"), "studio")
+        XCTAssertEqual(ShareHosts.base("joes-mac-studio-12"), "joes-mac-studio")
+        XCTAssertEqual(ShareHosts.base("joes-mac-studio"), "joes-mac-studio")
+        XCTAssertEqual(ShareHosts.base("-2"), "-2")
+        let names = ["studio-2.local", "192.168.1.20", "studio"]
+        XCTAssertTrue(ShareHosts.sameMac("smb://studio.local/Media", names: names))
+        XCTAssertTrue(ShareHosts.sameMac("smb://Studio-3.local/Media", names: names))
+        XCTAssertFalse(ShareHosts.sameMac("smb://nas.local/Media", names: names))
+        XCTAssertFalse(ShareHosts.sameMac("smb://192.168.1.21/Media", names: names))
+    }
+
+    func testAShareFollowsItsMacToANewName() {
+        let names = ["studio-2.local", "studio.lan", "192.168.1.20", "fd00::1", "studio"]
+        XCTAssertEqual(ShareHosts.replacement(for: "smb://joe@studio.local/Media", names: names), "smb://joe@studio-2.local/Media")
+        XCTAssertEqual(ShareHosts.replacement(for: "smb://old.lan/Media", names: names), "smb://studio.lan/Media")
+        XCTAssertEqual(ShareHosts.replacement(for: "smb://10.0.0.9/Media", names: names), "smb://studio-2.local/Media")
+        XCTAssertEqual(ShareHosts.replacement(for: "smb://studio.local:4450/Media", names: ["192.168.1.20"]), "smb://192.168.1.20:4450/Media")
+        XCTAssertNil(ShareHosts.replacement(for: "smb://Studio-2.local/Media", names: names))
+        XCTAssertNil(ShareHosts.replacement(for: "smb://studio.local/Media", names: ["studio"]))
+        XCTAssertTrue(ShareHosts.knows("smb://Studio-2.local./Media", names: names))
+        XCTAssertFalse(ShareHosts.knows("smb://studio.local/Media", names: names))
+        // studio.lan makes the old name look like this Mac, but the Mac no longer has it.
+        XCTAssertTrue(ShareHosts.matches("smb://studio.local/Media", names: names))
+    }
+
+    func testSharesSavedBeforePairedMacsWereTrackedStillLoad() throws {
+        let old = try JSONDecoder().decode(NetworkShare.self, from: Data(#"{"url":"smb://studio.local/Media","auto":true}"#.utf8))
+        XCTAssertNil(old.machine)
+        XCTAssertEqual(old.id, "smb://studio.local/Media")
+    }
 }
