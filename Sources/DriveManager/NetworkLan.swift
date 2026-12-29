@@ -206,18 +206,11 @@ struct NetworkLanMap: View {
                 if m.id == "local" { Text("THIS MAC").font(rounded(9, .heavy)).padding(.horizontal, 6).padding(.vertical, 2).background(Palette.purple.opacity(0.25), in: Capsule()).foregroundStyle(Palette.purple) }
                 Spacer(minLength: 0)
             }
-            if let s = m.snapshot {
-                let apps = (m.activity?.apps ?? []).filter { !$0.openPorts.isEmpty }
-                Text([
-                    "Firewall \(s.firewall.summary.lowercased())",
-                    "\(s.links.count) connected link\(s.links.count == 1 ? "" : "s")",
-                    s.tunnels.isEmpty ? nil : "tunnels: " + s.tunnels.map { $0.owner ?? $0.id }.joined(separator: ", "),
-                    s.vpns.filter(\.connected).isEmpty ? nil : "VPN: " + s.vpns.filter(\.connected).map(\.name).joined(separator: ", "),
-                    m.activity == nil ? nil : "ports others can reach: \(Set(apps.flatMap(\.openPorts)).count)"
-                ].compactMap { $0 }.joined(separator: " · ")).font(rounded(12)).foregroundStyle(Palette.dim)
-                if !apps.isEmpty {
-                    Text(apps.prefix(14).map { "\($0.name) \($0.openPorts.prefix(3).map(\.label).joined(separator: ", "))" }.joined(separator: "   ·   "))
-                        .font(rounded(12, .medium)).foregroundStyle(Palette.warn).fixedSize(horizontal: false, vertical: true)
+            if m.snapshot != nil {
+                let ports: String = m.openPortsLine
+                Text(m.summaryLine).font(rounded(12)).foregroundStyle(Palette.dim)
+                if !ports.isEmpty {
+                    Text(ports).font(rounded(12, .medium)).foregroundStyle(Palette.warn).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Text(m.status ?? "Reading…").font(rounded(12)).foregroundStyle(Palette.warn)
@@ -260,6 +253,41 @@ private struct LanCard: View {
 }
 
 extension LanMachine {
+    /// Programs on this Mac with a port other computers can reach.
+    var reachableApps: [NetApp] {
+        let all: [NetApp] = activity?.apps ?? []
+        return all.filter { !$0.openPorts.isEmpty }
+    }
+
+    /// One line about this Mac: firewall, links, tunnels, VPN and reachable ports.
+    /// Built step by step, because older compilers give up on it as one expression.
+    var summaryLine: String {
+        guard let s = snapshot else { return "" }
+        var parts: [String] = []
+        parts.append("Firewall " + s.firewall.summary.lowercased())
+        let links: Int = s.links.count
+        parts.append("\(links) connected link" + (links == 1 ? "" : "s"))
+        let tunnels: [String] = s.tunnels.map { $0.owner ?? $0.id }
+        if !tunnels.isEmpty { parts.append("tunnels: " + tunnels.joined(separator: ", ")) }
+        let vpns: [String] = s.vpns.filter(\.connected).map(\.name)
+        if !vpns.isEmpty { parts.append("VPN: " + vpns.joined(separator: ", ")) }
+        if activity != nil {
+            let ports: Set<NetPort> = Set(reachableApps.flatMap(\.openPorts))
+            parts.append("ports others can reach: \(ports.count)")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The first programs with reachable ports, each with up to three of them.
+    var openPortsLine: String {
+        var parts: [String] = []
+        for app in reachableApps.prefix(14) {
+            let labels: [String] = app.openPorts.prefix(3).map(\.label)
+            parts.append(app.name + " " + labels.joined(separator: ", "))
+        }
+        return parts.joined(separator: "   ·   ")
+    }
+
     /// Two made-up Macs on one made-up network, for screenshots and tests.
     static let sample: [LanMachine] = {
         var book = NetworkSnapshot(hostName: "laptop")
