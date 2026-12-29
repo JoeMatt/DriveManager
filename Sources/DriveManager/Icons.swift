@@ -86,23 +86,35 @@ struct DongleKind {
     var bundleIDs: [String]
     var appNames: [String]     // names to look for in the Applications folders when no bundle id matches
 
+    // Bundle ids and file names differ between versions of these apps, so each maker lists every
+    // one it has shipped under. Steinberg's app still carries the id of the Syncrosoft product it
+    // grew out of, and installs as "License Control Center" or "eLicenser Control Center".
     static let all = [
         DongleKind(vendor: 0x088E, prefix: "ilok", name: "iLok", icon: .ilok, appName: "iLok License Manager",
-                   bundleIDs: ["com.paceap.iLokLicenseManager"], appNames: ["iLok License Manager"]),
+                   bundleIDs: ["com.paceap.eden.iLokLicenseManager", "com.paceap.iLokLicenseManager"],
+                   appNames: ["iLok License Manager"]),
         DongleKind(vendor: 0x0819, prefix: "elicenser", name: "Steinberg eLicenser", icon: .elicenser, appName: "eLicenser Control Center",
-                   bundleIDs: ["com.eLicenser.eLicenserControl", "com.steinberg.eLicenserControl"], appNames: ["eLicenser Control Center"]),
+                   bundleIDs: ["com.Syncrosoft.LCC", "com.eLicenser.eLicenserControl", "com.steinberg.eLicenserControl"],
+                   appNames: ["eLicenser Control Center", "License Control Center"]),
         DongleKind(vendor: 0x064F, prefix: "codemeter", name: "CodeMeter", icon: .ilok, appName: "CodeMeter Control Center",
-                   bundleIDs: ["com.wibu.CodeMeter"], appNames: ["CodeMeter", "CodeMeter Control Center"]),
+                   bundleIDs: ["com.wibu.CodeMeterMacX", "com.wibu.CodeMeter"], appNames: ["CodeMeter", "CodeMeter Control Center"]),
     ]
+
+    static let appFolders = ["/Applications", "/Applications/Utilities", NSHomeDirectory() + "/Applications"]
 
     /// Where the maker's app is installed, or nil.
     var app: URL? {
-        for id in bundleIDs { if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return u } }
-        let folders = ["/Applications", "/Applications/Utilities", NSHomeDirectory() + "/Applications"]
+        app(byBundleID: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) },
+            folders: Self.appFolders, exists: { FileManager.default.fileExists(atPath: $0) })
+    }
+
+    /// The lookup behind `app`, with the system parts passed in so tests can stand in for them.
+    func app(byBundleID: (String) -> URL?, folders: [String], exists: (String) -> Bool) -> URL? {
+        for id in bundleIDs { if let u = byBundleID(id) { return u } }
         for folder in folders {
             for n in appNames {
                 let u = URL(fileURLWithPath: folder).appendingPathComponent(n + ".app")
-                if FileManager.default.fileExists(atPath: u.path) { return u }
+                if exists(u.path) { return u }
             }
         }
         return nil
@@ -151,8 +163,8 @@ struct DongleStrip: View {
                 HStack(spacing: 6) {
                     GenericIconView(icon: d.icon).frame(width: 26, height: 26).background(Color.white, in: RoundedRectangle(cornerRadius: 5))
                     Text(d.name).font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    if let kind = d.kind, kind.app != nil {
-                        Button("Open") { d.openApp() }.controlSize(.small).help("Open \(kind.appName)")
+                    if let app = d.kind?.app {
+                        Button("Open") { d.openApp() }.controlSize(.small).help("Open \(app.deletingPathExtension().lastPathComponent)")
                     }
                 }
             }

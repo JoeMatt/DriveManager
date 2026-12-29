@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Licence keys: the Open button was missing for a Steinberg eLicenser when its app is installed as
+  "License Control Center". Drive Manager now knows that app's real bundle id and both of its names,
+  and the real bundle id of iLok License Manager.
 - A saved network share could not be removed while Drive Manager was trying to mount it, which is
   most of the time when its server no longer answers. Remove now always works, and a pencil button
   edits the address.
