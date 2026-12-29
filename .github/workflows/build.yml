@@ -91,6 +91,11 @@ jobs:
           "$binary" --network-sample "$RUNNER_TEMP/network/network-sample.png"
           "$binary" --network-sample "$RUNNER_TEMP/network-live.png" live
           test -s "$RUNNER_TEMP/network/network-sample.png"
+          # Who is listening and connected on the runner, then the Apps list drawn with made-up data.
+          "$binary" --network-apps
+          "$binary" --network-apps --json | python3 -m json.tool > /dev/null
+          "$binary" --network-sample "$RUNNER_TEMP/network/network-apps-sample.png" apps
+          test -s "$RUNNER_TEMP/network/network-apps-sample.png"
       - uses: actions/upload-artifact@v4
         with:
           name: network-sample

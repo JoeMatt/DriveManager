@@ -33,6 +33,32 @@ enum Main {
             print(DriveLog.report(log.values.sorted { $0.model < $1.model }))
             return
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--network-log") {
+            // DriveManager --network-log [seconds]: prints connections and listening ports as they
+            // come and go, sampled every 3 seconds, for that long (60 seconds unless given)
+            let seconds = (CommandLine.arguments.count > i + 1 ? Double(CommandLine.arguments[i + 1]) : nil) ?? 60
+            let end = Date().addingTimeInterval(seconds)
+            var last = NetworkActivityScanner.sample(), next = 1
+            while Date() < end {
+                Thread.sleep(forTimeInterval: 3)
+                let now = NetworkActivityScanner.sample()
+                for e in NetworkActivityParse.events(from: last, to: now, next: next) {
+                    print(e.at.formatted(date: .omitted, time: .standard), e.app, "(\(e.pid))", e.kind.rawValue, e.text)
+                    next += 1
+                }
+                last = now
+            }
+            return
+        }
+        if CommandLine.arguments.contains("--network-apps") {
+            // DriveManager --network-apps [--json]: which programs listen and connect, as text
+            let found = NetworkActivityScanner.sample()
+            if CommandLine.arguments.contains("--json") {
+                let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]; e.dateEncodingStrategy = .iso8601
+                print(String(data: try! e.encode(found), encoding: .utf8)!)
+            } else { print(NetworkActivityScanner.report(found)) }
+            return
+        }
         if CommandLine.arguments.contains("--network") {
             // DriveManager --network [--json]: what the Network tab reads, as text (changes nothing)
             let found = NetworkScanner.scan()
@@ -43,12 +69,16 @@ enum Main {
             return
         }
         if let i = CommandLine.arguments.firstIndex(of: "--network-sample"), CommandLine.arguments.count > i + 1 {
-            // DriveManager --network-sample <png> [live]: draws the Network tab with a made-up network,
-            // or with this Mac's own when "live" follows. For screenshots and CI.
-            let live = CommandLine.arguments.count > i + 2 && CommandLine.arguments[i + 2] == "live"
-            let shown = live ? NetworkScanner.scan() : NetworkSnapshot.sample
+            // DriveManager --network-sample <png> [live] [apps]: draws the Network tab's map, or its
+            // Apps list when "apps" follows, with a made-up network, or with this Mac's own when
+            // "live" follows. For screenshots and CI.
+            let extra = CommandLine.arguments[(i + 2)...]
+            let live = extra.contains("live")
             exit(MainActor.assumeIsolated {
-                let r = ImageRenderer(content: NetworkGraph(snapshot: shown, selection: .constant(nil)).background(Palette.bg).environment(\.colorScheme, .dark))
+                let content: AnyView = extra.contains("apps")
+                    ? AnyView(NetworkAppsList(activity: live ? NetworkActivityScanner.sample() : .sample).padding(24).frame(width: 980))
+                    : AnyView(NetworkGraph(snapshot: live ? NetworkScanner.scan() : .sample, selection: .constant(nil)))
+                let r = ImageRenderer(content: content.background(Palette.bg).environment(\.colorScheme, .dark))
                 r.scale = 2
                 guard let img = r.nsImage, let t = img.tiffRepresentation, let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]),
                       (try? png.write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))) != nil else { return Int32(1) }
