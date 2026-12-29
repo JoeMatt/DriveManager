@@ -33,6 +33,28 @@ enum Main {
             print(DriveLog.report(log.values.sorted { $0.model < $1.model }))
             return
         }
+        if CommandLine.arguments.contains("--network") {
+            // DriveManager --network [--json]: what the Network tab reads, as text (changes nothing)
+            let found = NetworkScanner.scan()
+            if CommandLine.arguments.contains("--json") {
+                let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]; e.dateEncodingStrategy = .iso8601
+                print(String(data: try! e.encode(found), encoding: .utf8)!)
+            } else { print(NetworkScanner.report(found)) }
+            return
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--network-sample"), CommandLine.arguments.count > i + 1 {
+            // DriveManager --network-sample <png> [live]: draws the Network tab with a made-up network,
+            // or with this Mac's own when "live" follows. For screenshots and CI.
+            let live = CommandLine.arguments.count > i + 2 && CommandLine.arguments[i + 2] == "live"
+            let shown = live ? NetworkScanner.scan() : NetworkSnapshot.sample
+            exit(MainActor.assumeIsolated {
+                let r = ImageRenderer(content: NetworkGraph(snapshot: shown, selection: .constant(nil)).background(Palette.bg).environment(\.colorScheme, .dark))
+                r.scale = 2
+                guard let img = r.nsImage, let t = img.tiffRepresentation, let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]),
+                      (try? png.write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))) != nil else { return Int32(1) }
+                return 0
+            })
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--icons"), CommandLine.arguments.count > i + 1 {
             // DriveManager --icons <png>: draws the generic icons to one image, to check them without the window
             MainActor.assumeIsolated {
@@ -106,7 +128,7 @@ enum Main {
     }
 }
 
-enum Layout: String, CaseIterable, Identifiable { case rack = "Rack", wiring = "Wiring", wall = "Wall", drives = "Drives", copy = "Copy"; var id: String { rawValue } }
+enum Layout: String, CaseIterable, Identifiable { case rack = "Rack", wiring = "Wiring", wall = "Wall", drives = "Drives", copy = "Copy", network = "Network"; var id: String { rawValue } }
 
 let driveManagerWindowID = "drive-manager"
 
@@ -332,17 +354,18 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity).padding(6).background(Palette.panel2)
             }
             Group {
-                if store.loading { ProgressView("Reading drives…").frame(maxWidth: .infinity, maxHeight: .infinity) } else {
+                if store.loading && layout != .network { ProgressView("Reading drives…").frame(maxWidth: .infinity, maxHeight: .infinity) } else {
                     switch layout {
                     case .rack: RackView(lens: lens)
                     case .wiring: WiringView(lens: lens)
                     case .wall: WallView(lens: lens)
                     case .drives: DriveLogView()
                     case .copy: CopyView()
+                    case .network: NetworkView()
                     }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Palette.bg)
-            if !store.inventory.dongles.isEmpty && layout != .copy && layout != .drives { DongleStrip(dongles: store.inventory.dongles) }
+            if !store.inventory.dongles.isEmpty && layout != .copy && layout != .drives && layout != .network { DongleStrip(dongles: store.inventory.dongles) }
         }
     }
 

@@ -23,6 +23,12 @@
 
 ### Added
 
+- Network tab: a map of this Mac's network, read-only. It shows the firewall, each connected
+  interface with its address, link speed and settings, the network and router behind it, tunnels
+  and the program holding each, configured VPNs, and what is not connected. Click a card for its
+  addresses, DNS, routes and traffic counts. Two links on the same network are called out, which
+  is what makes a Mac's name flip to "name-2". `DriveManager --network` prints the same reading.
+
 - Live Finder icons: three watch-face styles (Modular, Rings, Dial) with one large value, a ring
   or bar gauge and corner readouts on black.
 - Choose Photo: pick your own picture of a drive from the icon settings.
