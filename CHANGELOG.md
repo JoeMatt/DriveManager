@@ -28,6 +28,13 @@
   and the program holding each, configured VPNs, and what is not connected. Click a card for its
   addresses, DNS, routes and traffic counts. Two links on the same network are called out, which
   is what makes a Mac's name flip to "name-2". `DriveManager --network` prints the same reading.
+- Network tab, Apps: every program with a socket open, system services included. For each one the
+  ports it listens on and who can reach them (any network, one address, this Mac only), its
+  connections and socket count, and bytes in and out, with the current rate. Click a program for
+  its connections.
+- Network tab, Log: connections and listening ports as they come and go while the tab is open.
+  It is sampled every 3 seconds, so a shorter connection can be missed. `DriveManager
+  --network-apps` and `--network-log [seconds]` print the same from the command line.
 
 - Live Finder icons: three watch-face styles (Modular, Rings, Dial) with one large value, a ring
   or bar gauge and corner readouts on black.

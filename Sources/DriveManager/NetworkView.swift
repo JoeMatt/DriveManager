@@ -45,11 +45,36 @@ private extension NetInterface {
     }
 }
 
+enum NetworkPart: String, CaseIterable, Identifiable { case map = "Map", apps = "Apps", log = "Log"; var id: String { rawValue } }
+
 struct NetworkView: View {
     @ObservedObject private var net = NetworkStore.shared
+    @AppStorage("network.part") private var part = NetworkPart.map
     @State private var selection: String?
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("Part", selection: $part) { ForEach(NetworkPart.allCases) { Text($0.rawValue).tag($0) } }
+                .pickerStyle(.segmented).labelsHidden().fixedSize().padding(.vertical, 8)
+            switch part {
+            case .map: map
+            case .apps: NetworkAppsView()
+            case .log: NetworkLogView()
+            }
+        }
+        .task {
+            // The map changes rarely; sockets change all the time. Both stop when the tab closes.
+            var tick = 0
+            while !Task.isCancelled {
+                if tick % 3 == 0 { net.refresh() }
+                NetworkActivityStore.shared.sample()
+                tick += 1
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+
+    private var map: some View {
         HStack(spacing: 0) {
             if let snapshot = net.snapshot {
                 ZoomScroll("network", [.horizontal, .vertical]) {
@@ -61,12 +86,6 @@ struct NetworkView: View {
                 }
             } else {
                 ProgressView("Reading the network…").frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .task {
-            while !Task.isCancelled {
-                net.refresh()
-                try? await Task.sleep(for: .seconds(8))
             }
         }
     }

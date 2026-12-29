@@ -44,6 +44,22 @@ packet filter's rules, and which program holds a tunnel when a system service ru
 
 `DriveManager --network` prints the same reading as text, and `--network --json` as JSON.
 
+### Apps and Log
+
+![Programs listening and connected, with made-up data](docs/images/network-apps.png)
+
+**Apps** lists every program that has a socket open, system services included: the ports it
+listens on, its connections, how many sockets it holds, and bytes in and out with the current
+rate. A port is orange when another machine can reach it (bound to any network or to one of the
+Mac's addresses) and grey when only this Mac can. Click a program to see what it is connected to.
+
+**Log** shows connections and listening ports as they come and go while the tab is open.
+
+Both come from sampling `nettop` every 3 seconds, so a connection that opens and closes between
+two samples is not seen. A complete record of every connection needs a Network Extension content
+filter, which Drive Manager does not have. `DriveManager --network-apps` prints the list, and
+`--network-log 60` prints the log for 60 seconds.
+
 ## Closing windows and menu-bar mode
 
 With **Settings → General → Keep Drive Manager in the menu bar** enabled, the first time
