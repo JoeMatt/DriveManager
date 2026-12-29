@@ -96,6 +96,8 @@ jobs:
           "$binary" --network-apps --json | python3 -m json.tool > /dev/null
           "$binary" --network-sample "$RUNNER_TEMP/network/network-apps-sample.png" apps
           test -s "$RUNNER_TEMP/network/network-apps-sample.png"
+          "$binary" --network-sample "$RUNNER_TEMP/network/network-lan-sample.png" lan
+          test -s "$RUNNER_TEMP/network/network-lan-sample.png"
       - uses: actions/upload-artifact@v4
         with:
           name: network-sample

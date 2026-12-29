@@ -35,6 +35,11 @@
 - Network tab, Log: connections and listening ports as they come and go while the tab is open.
   It is sampled every 3 seconds, so a shorter connection can be missed. `DriveManager
   --network-apps` and `--network-log [seconds]` print the same from the command line.
+- Network tab, LAN: this Mac's network and each paired Mac's on one map, grouped by the network
+  they share, with each Mac's firewall state, tunnels and the ports others can reach. It calls
+  out a Mac that is on one network twice, two Macs with the same address, and a firewall that is
+  off. A paired Mac sends its reading over the same encrypted channel as its drives, and only to
+  a Mac it is paired with. Both Macs need this version.
 
 - Live Finder icons: three watch-face styles (Modular, Rings, Dial) with one large value, a ring
   or bar gauge and corner readouts on black.

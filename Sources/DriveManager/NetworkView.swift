@@ -45,7 +45,7 @@ private extension NetInterface {
     }
 }
 
-enum NetworkPart: String, CaseIterable, Identifiable { case map = "Map", apps = "Apps", log = "Log"; var id: String { rawValue } }
+enum NetworkPart: String, CaseIterable, Identifiable { case map = "Map", apps = "Apps", log = "Log", lan = "LAN"; var id: String { rawValue } }
 
 struct NetworkView: View {
     @ObservedObject private var net = NetworkStore.shared
@@ -60,6 +60,7 @@ struct NetworkView: View {
             case .map: map
             case .apps: NetworkAppsView()
             case .log: NetworkLogView()
+            case .lan: NetworkLanView()
             }
         }
         .task {

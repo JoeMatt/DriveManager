@@ -69,13 +69,15 @@ enum Main {
             return
         }
         if let i = CommandLine.arguments.firstIndex(of: "--network-sample"), CommandLine.arguments.count > i + 1 {
-            // DriveManager --network-sample <png> [live] [apps]: draws the Network tab's map, or its
-            // Apps list when "apps" follows, with a made-up network, or with this Mac's own when
+            // DriveManager --network-sample <png> [live] [apps|lan]: draws the Network tab's map, its
+            // Apps list when "apps" follows or its LAN map when "lan" does, with a made-up network, or with this Mac's own when
             // "live" follows. For screenshots and CI.
             let extra = CommandLine.arguments[(i + 2)...]
             let live = extra.contains("live")
             exit(MainActor.assumeIsolated {
-                let content: AnyView = extra.contains("apps")
+                let content: AnyView = extra.contains("lan")
+                    ? AnyView(NetworkLanMap(machines: LanMachine.sample))
+                    : extra.contains("apps")
                     ? AnyView(NetworkAppsList(activity: live ? NetworkActivityScanner.sample() : .sample).padding(24).frame(width: 980))
                     : AnyView(NetworkGraph(snapshot: live ? NetworkScanner.scan() : .sample, selection: .constant(nil)))
                 let r = ImageRenderer(content: content.background(Palette.bg).environment(\.colorScheme, .dark))
