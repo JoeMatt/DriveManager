@@ -286,6 +286,9 @@ extension Store {
         switch method {
         case "inventory":
             return try LinkBody.encode(remoteInventory())
+        case "network":
+            // The Network tab's LAN map (NetworkLan.swift). Read-only, and only a paired Mac gets here.
+            return try LinkBody.encode(await remoteNetwork())
         case "refresh":
             refresh(forceSmart: true)
         case "setNote":
@@ -386,7 +389,7 @@ final class RemoteCoordinator: ObservableObject {
             return try await store.serve(method, body, connection)
         }
         // Reading the inventory is frequent and changes nothing; everything else is logged.
-        hosting.server.audited = { $0 != "inventory" }
+        hosting.server.audited = { $0 != "inventory" && $0 != "network" }
         store.remoteClients = { [weak self] in self?.hosting.server.connections.map { ($0.peer.id, $0.peer.name) } ?? [] }
         store.remoteBroadcast = { [weak self] event, body in self?.hosting.server.broadcast(event, body: body) }
         store.remoteRequest = { [weak self] machine, method, body in

@@ -67,6 +67,13 @@ enum NetKind: String, Codable {
     }
 }
 
+extension NetKind {
+    /// A kind this version does not know (sent by a newer one) is shown as "other", not refused.
+    init(from decoder: Decoder) throws {
+        self = NetKind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .other
+    }
+}
+
 struct NetInterface: Codable, Hashable, Identifiable {
     var id: String                 // BSD name: en0, utun3
     /// What macOS calls it in System Settings (Ethernet, Wi-Fi), or the BSD name when it has no name there.

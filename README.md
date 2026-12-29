@@ -60,6 +60,20 @@ two samples is not seen. A complete record of every connection needs a Network E
 filter, which Drive Manager does not have. `DriveManager --network-apps` prints the list, and
 `--network-log 60` prints the log for 60 seconds.
 
+### LAN
+
+![Two Macs on one network, with made-up data](docs/images/network-lan.png)
+
+**LAN** puts this Mac and every paired Mac (Settings, Other Macs) on one map, grouped by the
+network they share. Under it, each Mac shows its firewall state, tunnels, and the ports other
+machines can reach. It calls out a Mac that is on one network twice, two Macs using the same
+address, and a firewall that is off.
+
+A Mac sends its network reading only to a Mac it is paired with, over the same encrypted channel
+as its drives, and only when asked. Both Macs need a version of Drive Manager with the Network
+tab; an older one shows as needing an update. Two networks with the same numbers are kept apart
+when their routers differ.
+
 ## Closing windows and menu-bar mode
 
 With **Settings → General → Keep Drive Manager in the menu bar** enabled, the first time
