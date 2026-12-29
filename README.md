@@ -13,6 +13,7 @@ Drive Manager checks for signed updates automatically. Use **Check for Updatesâ€
 menu to check immediately.
 
 - Three views of the same data: Rack, Wiring, Wall.
+- Network: a read-only map of this Mac's interfaces, firewall, tunnels and the networks behind them (see below).
 - "Colour by" lenses: role, speed, free space, filesystem, connection.
 - Live: updates when a drive is plugged in or unplugged, and names it by nickname.
 - Tags on drives and volumes, a search box, and a "Tag" lens.
@@ -23,6 +24,25 @@ menu to check immediately.
 - Copy tab: copy and verify folders between drives (see below).
 - SMART health from `usbsmart` and bay, alert and history data from `drobo`, when those apps are installed.
 - Nicknames, roles, tags and notes are saved in `~/Library/Application Support/DriveManager/notes.json`; copy logs in `logs/` next to it.
+
+## Network
+
+![The Network tab with a made-up network](docs/images/network.png)
+
+The **Network** tab draws this Mac's network from left to right: the Mac, its firewall, each
+connected interface, then the network and router behind it. Tunnels sit on the same trunk, named
+by the program that holds them open when that can be seen. Click a card for its settings: addresses,
+how it is configured, DNS, routes, and bytes sent and received since the Mac started.
+
+It also says what is worth knowing in plain words. Two links on the same network (Ethernet and
+Wi-Fi both joined to one LAN) are called out, because macOS then announces its name on both and
+can rename the Mac to "name-2".
+
+Everything is read with tools macOS ships, without an administrator password, and nothing is
+changed. Two things an app cannot read without an administrator are left out and said so: the
+packet filter's rules, and which program holds a tunnel when a system service runs it.
+
+`DriveManager --network` prints the same reading as text, and `--network --json` as JSON.
 
 ## Closing windows and menu-bar mode
 

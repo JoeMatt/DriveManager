@@ -79,6 +79,24 @@ jobs:
           sudo "$binary" --startup-icon-remove
           test ! -e /Library/LaunchDaemons/com.joemattiello.drivemanager.startup-icon.plist
           test ! -e /System/Volumes/Data/.VolumeIcon.icns
+      # The Network tab: read this runner's own network, then draw the tab with the made-up
+      # sample network (the artifact) and with the runner's own (not kept).
+      - name: Read the network and draw the Network tab
+        run: |
+          set -euo pipefail
+          binary="build/Drive Manager.app/Contents/MacOS/DriveManager"
+          "$binary" --network
+          "$binary" --network --json | python3 -m json.tool > /dev/null
+          mkdir -p "$RUNNER_TEMP/network"
+          "$binary" --network-sample "$RUNNER_TEMP/network/network-sample.png"
+          "$binary" --network-sample "$RUNNER_TEMP/network-live.png" live
+          test -s "$RUNNER_TEMP/network/network-sample.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: network-sample
+          path: ${{ runner.temp }}/network
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: finder-icon-samples
