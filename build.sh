@@ -14,7 +14,8 @@ ARCHS="${ARCHS:-$(uname -m)}"
 slices=()
 for arch in ${=ARCHS}; do
   swift build -c release --arch "$arch" -Xlinker -rpath -Xlinker @executable_path/../Frameworks
-  slices+=(".build/$arch-apple-macosx/release/DriveManager")
+  bin_path="$(swift build -c release --arch "$arch" --show-bin-path)"
+  slices+=("$bin_path/DriveManager")
 done
 APP="build/Drive Manager.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS"
