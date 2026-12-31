@@ -98,6 +98,26 @@ jobs:
           test -s "$RUNNER_TEMP/network/network-apps-sample.png"
           "$binary" --network-sample "$RUNNER_TEMP/network/network-lan-sample.png" lan
           test -s "$RUNNER_TEMP/network/network-lan-sample.png"
+          # Changing settings, rehearsed: a helper serving a pretend Mac kept in a folder, driven
+          # through the same socket and commands as the real one. No setting of the runner is
+          # read or changed, and the real root helper is not installed.
+          "$binary" --network-change-selftest
+          rehearsal="$RUNNER_TEMP/net-rehearsal"
+          mkdir -p "$rehearsal"
+          "$binary" --network-helper --rehearse "$rehearsal" &
+          helper=$!
+          sleep 2
+          "$binary" --network-plan manual Ethernet 192.0.2.20 255.255.255.0 192.0.2.1 --rehearse "$rehearsal"
+          printf 'keep\n' | "$binary" --network-apply dns Ethernet 192.0.2.53 --seconds 5 --rehearse "$rehearsal"
+          grep -q '192.0.2.53' "$rehearsal/settings.json"
+          "$binary" --network-apply off Wi-Fi --seconds 2 --rehearse "$rehearsal" < /dev/null || true
+          sleep 5
+          "$binary" --network-status --rehearse "$rehearsal" | grep -q 'No change is waiting'
+          grep -q 'UNDONE Turn Wi-Fi off' "$rehearsal/changes.log"
+          kill "$helper"
+          "$binary" --network-sample "$RUNNER_TEMP/network/network-change-sample.png" change
+          "$binary" --network-sample "$RUNNER_TEMP/network/network-change-bar-sample.png" changebar
+          test -s "$RUNNER_TEMP/network/network-change-sample.png"
       - uses: actions/upload-artifact@v4
         with:
           name: network-sample

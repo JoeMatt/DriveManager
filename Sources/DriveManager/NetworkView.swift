@@ -1,7 +1,8 @@
 import SwiftUI
 
 // The Network tab: this Mac, its firewall, each connected interface and the network behind it,
-// drawn left to right the way Wiring draws drives. Read-only.
+// drawn left to right the way Wiring draws drives. Reading is all it does itself; changing a
+// setting goes through NetworkChangeView.swift and the helper.
 
 @MainActor
 final class NetworkStore: ObservableObject {
@@ -50,12 +51,15 @@ enum NetworkPart: String, CaseIterable, Identifiable { case map = "Map", apps = 
 struct NetworkView: View {
     @ObservedObject private var net = NetworkStore.shared
     @AppStorage("network.part") private var part = NetworkPart.map
+    @ObservedObject private var changes = NetworkChangeStore.shared
     @State private var selection: String?
+    @State private var changing: NetChangeTarget?
 
     var body: some View {
         VStack(spacing: 0) {
             Picker("Part", selection: $part) { ForEach(NetworkPart.allCases) { Text($0.rawValue).tag($0) } }
                 .pickerStyle(.segmented).labelsHidden().fixedSize().padding(.vertical, 8)
+            NetworkChangeBar()
             switch part {
             case .map: map
             case .apps: NetworkAppsView()
@@ -66,8 +70,9 @@ struct NetworkView: View {
         .task {
             // The map changes rarely; sockets change all the time. Both stop when the tab closes.
             var tick = 0
+            changes.loadSettings()
             while !Task.isCancelled {
-                if tick % 3 == 0 { net.refresh() }
+                if tick % 3 == 0 { net.refresh(); changes.refresh() }
                 NetworkActivityStore.shared.sample()
                 tick += 1
                 try? await Task.sleep(for: .seconds(3))
@@ -83,10 +88,21 @@ struct NetworkView: View {
                 }
                 if let selection {
                     Divider()
-                    NetworkDetail(snapshot: snapshot, selection: selection) { self.selection = nil }.frame(width: 340)
+                    NetworkDetail(snapshot: snapshot, selection: selection, change: { target in
+                        changes.settings = nil
+                        changes.loadSettings()
+                        changing = target
+                    }) { self.selection = nil }.frame(width: 340)
                 }
             } else {
                 ProgressView("Reading the network…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .sheet(item: $changing) { target in
+            if let settings = changes.settings, let snapshot = net.snapshot {
+                NetworkChangeSheet(target: target, snapshot: snapshot, settings: settings) { changing = nil }
+            } else {
+                ProgressView("Reading the settings…").padding(40)
             }
         }
     }
@@ -261,7 +277,10 @@ private struct NetCard: View {
 struct NetworkDetail: View {
     var snapshot: NetworkSnapshot
     var selection: String
+    /// Opens the sheet that changes a setting. Nil where nothing can be changed.
+    var change: ((NetChangeTarget) -> Void)? = nil
     var close: () -> Void
+    @ObservedObject private var changes = NetworkChangeStore.shared
 
     var body: some View {
         ScrollView {
@@ -272,7 +291,7 @@ struct NetworkDetail: View {
                     Button(action: close) { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(Palette.dim)
                 }
                 if selection == "mac" { mac } else if selection == "firewall" { firewall } else if let i = snapshot.interface(selection) { interface(i) }
-                Text("Read from macOS \(snapshot.scannedAt.formatted(date: .omitted, time: .standard)). Nothing here changes a setting.")
+                Text("Read from macOS \(snapshot.scannedAt.formatted(date: .omitted, time: .standard)). " + (change == nil ? "Nothing here changes a setting." : "A change is shown in full before it is made, and undone unless you keep it."))
                     .font(rounded(11)).foregroundStyle(Palette.off)
             }.padding(16)
         }
@@ -284,6 +303,7 @@ struct NetworkDetail: View {
     }
 
     @ViewBuilder private func interface(_ i: NetInterface) -> some View {
+        if let change, i.order != nil { Button("Change settings…") { change(.service(device: i.id)) } }
         section("INTERFACE") {
             row("Device", i.id)
             row("Type", i.kind.label)
@@ -322,6 +342,7 @@ struct NetworkDetail: View {
 
     @ViewBuilder private var firewall: some View {
         let f = snapshot.firewall
+        if let change { Button("Change…") { change(.firewall) } }
         section("MACOS APPLICATION FIREWALL") {
             row("State", f.on.map { $0 ? "On" : "Off" } ?? "not readable")
             row("Stealth mode", f.stealth.map { $0 ? "On" : "Off" } ?? "not readable")
@@ -340,6 +361,14 @@ struct NetworkDetail: View {
     }
 
     @ViewBuilder private var mac: some View {
+        if change != nil, let last = changes.status?.last, changes.status?.pending == nil {
+            section("LAST KEPT CHANGE") {
+                Text(last.title).font(rounded(12)).fixedSize(horizontal: false, vertical: true)
+                Button("Undo it…") {
+                    changes.undoLast(context: .local(snapshot: snapshot, settings: changes.settings ?? NetSettings()))
+                }.disabled(changes.busy)
+            }
+        }
         section("SERVICE ORDER") {
             ForEach(snapshot.interfaces.filter { $0.order != nil }.sorted { ($0.order ?? 0) < ($1.order ?? 0) }) { i in
                 row("\(i.order ?? 0). \(i.name)", i.connected ? i.headline : i.serviceOff ? "off" : "not connected")
