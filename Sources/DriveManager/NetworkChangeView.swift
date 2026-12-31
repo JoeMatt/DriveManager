@@ -72,8 +72,15 @@ final class NetworkChangeStore: ObservableObject {
     @Published var problems: [String] = []
     @Published var busy = false
     private var watching = false
+    /// Changes waiting on paired Macs, by the Mac's id, and the Macs that stopped answering.
+    @Published var remote: [String: NetChangeStatus] = [:]
+    @Published var remoteLost: Set<String> = []
+    /// The drives' store, which holds the connections to paired Macs. Set by the Network tab.
+    weak var drives: Store?
 
     var helperReady: Bool { status?.version == NetHelper.version }
+    /// Nothing for the bar to show.
+    var quiet: Bool { status?.pending == nil && remote.values.allSatisfy { $0.pending == nil } && problems.isEmpty }
 
     func refresh() {
         Task {
@@ -144,59 +151,82 @@ final class NetworkChangeStore: ObservableObject {
         }
     }
 
-    /// Addresses the paired Macs hold, so a manual address that clashes is refused.
-    func taken() -> [String: String] {
+    /// Addresses the other Macs hold, so a manual address that clashes is refused. `except` is
+    /// the paired Mac being changed, and `local` this Mac's own reading when it is one of the others.
+    func taken(except: String? = nil, local: NetworkSnapshot? = nil) -> [String: String] {
         var out: [String: String] = [:]
-        for reading in NetworkLanStore.shared.readings.values {
-            for link in reading.snapshot.links { for a in link.v4 where !a.linkLocal { out[a.ip] = reading.snapshot.hostName } }
+        let others = NetworkLanStore.shared.readings.filter { $0.key != except }.map(\.value.snapshot) + (local.map { [$0] } ?? [])
+        for snapshot in others {
+            for link in snapshot.links { for a in link.v4 where !a.linkLocal { out[a.ip] = snapshot.hostName } }
         }
         return out
     }
 }
 
-/// The bar across the Network tab while a change waits, and after one was refused.
+/// The bars across the Network tab while a change waits, here or on a paired Mac, and after
+/// one was refused.
 struct NetworkChangeBar: View {
     @ObservedObject private var changes = NetworkChangeStore.shared
 
     var body: some View {
-        if let pending = changes.status?.pending {
-            let stuck: Bool = pending.failedReverts > 0
-            HStack(spacing: 12) {
-                Text(stuck ? "!" : "\(changes.status?.remaining ?? 0)")
-                    .font(rounded(20, .bold)).monospacedDigit().foregroundStyle(.black)
-                    .frame(width: 46, height: 46).background(stuck ? Palette.bad : Palette.warn, in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(stuck ? "Putting the old settings back failed. The helper keeps trying." : "Changed. The old settings come back unless you keep this.")
-                        .font(rounded(14, .semibold))
-                    Text(pending.title).font(rounded(12)).foregroundStyle(Palette.dim).lineLimit(2)
-                }
-                Spacer(minLength: 0)
-                if !stuck {
-                    Button("Undo now") { changes.undoNow() }
-                    Button("Keep this change") { changes.keep() }.buttonStyle(.borderedProminent).tint(Palette.ok)
+        VStack(spacing: 8) {
+            if let status = changes.status, let pending = status.pending {
+                waiting(pending, remaining: status.remaining, where: nil, lost: false,
+                        keep: { changes.keep() }, undo: { changes.undoNow() })
+            }
+            ForEach(changes.remote.keys.sorted(), id: \.self) { machine in
+                if let status = changes.remote[machine], let pending = status.pending {
+                    waiting(pending, remaining: status.remaining, where: changes.drives?.remote.first { $0.id == machine }?.name ?? "the other Mac",
+                            lost: changes.remoteLost.contains(machine),
+                            keep: { changes.remoteKeep(machine) }, undo: { changes.remoteUndo(machine) })
                 }
             }
-            .disabled(changes.busy)
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(Color.black, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke((stuck ? Palette.bad : Palette.warn).opacity(0.6)))
-            .padding(.horizontal, 16).padding(.bottom, 8)
-        } else if !changes.problems.isEmpty {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.bad)
-                Text(changes.problems.joined(separator: "\n")).font(rounded(12)).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Button { changes.problems = [] } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(Palette.dim)
-            }
-            .padding(12)
-            .background(Color.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.horizontal, 16).padding(.bottom, 8)
+            if !changes.problems.isEmpty { refused }
         }
+        .padding(.horizontal, 16).padding(.bottom, changes.quiet ? 0 : 8)
+    }
+
+    private func waiting(_ pending: NetPending, remaining: Int, where place: String?, lost: Bool, keep: @escaping () -> Void, undo: @escaping () -> Void) -> some View {
+        let stuck: Bool = pending.failedReverts > 0
+        let tint: Color = stuck ? Palette.bad : Palette.warn
+        let on: String = place.map { " on \($0)" } ?? ""
+        let headline: String = stuck ? "Putting the old settings back\(on) failed. The helper keeps trying."
+            : lost ? "Lost contact with \(place ?? "the other Mac"). It puts the old settings back when its countdown ends."
+            : "Changed\(on). The old settings come back unless you keep this."
+        return HStack(spacing: 12) {
+            Text(stuck ? "!" : "\(remaining)")
+                .font(rounded(20, .bold)).monospacedDigit().foregroundStyle(.black)
+                .frame(width: 46, height: 46).background(tint, in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(headline).font(rounded(14, .semibold))
+                Text(pending.title).font(rounded(12)).foregroundStyle(Palette.dim).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            if !stuck {
+                Button("Undo now", action: undo)
+                Button("Keep this change", action: keep).buttonStyle(.borderedProminent).tint(Palette.ok)
+            }
+        }
+        .disabled(changes.busy)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(Color.black, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(tint.opacity(0.6)))
+    }
+
+    private var refused: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.bad)
+            Text(changes.problems.joined(separator: "\n")).font(rounded(12)).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button { changes.problems = [] } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(Palette.dim)
+        }
+        .padding(12)
+        .background(Color.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
 /// What the sheet is changing.
-enum NetChangeTarget: Identifiable, Equatable {
+enum NetChangeTarget: Identifiable, Hashable {
     case service(device: String)
     case firewall
     var id: String {
@@ -237,6 +267,8 @@ struct NetworkChangeSheet: View {
     var target: NetChangeTarget
     var snapshot: NetworkSnapshot
     var settings: NetSettings
+    /// The paired Mac being changed. Nil for this Mac.
+    var machine: RemoteGroup? = nil
     var close: () -> Void
     @ObservedObject private var store = NetworkChangeStore.shared
     @State private var draft: NetServiceDraft
@@ -245,7 +277,8 @@ struct NetworkChangeSheet: View {
     @State private var blockAll: Bool
 
     /// `draft` starts the form somewhere other than "no change", for screenshots.
-    init(target: NetChangeTarget, snapshot: NetworkSnapshot, settings: NetSettings, draft: NetServiceDraft? = nil, close: @escaping () -> Void) {
+    init(target: NetChangeTarget, snapshot: NetworkSnapshot, settings: NetSettings, draft: NetServiceDraft? = nil, machine: RemoteGroup? = nil, close: @escaping () -> Void) {
+        self.machine = machine
         self.target = target
         self.snapshot = snapshot
         self.settings = settings
@@ -274,24 +307,31 @@ struct NetworkChangeSheet: View {
         return out
     }
 
-    private var context: NetChangeContext { .local(snapshot: snapshot, settings: settings, taken: store.taken()) }
+    private var context: NetChangeContext {
+        .local(snapshot: snapshot, settings: settings, remote: machine != nil, taken: store.taken(except: machine?.id, local: machine == nil ? nil : NetworkStore.shared.snapshot))
+    }
 
     var body: some View {
         let changes: [NetChange] = self.changes
         let context: NetChangeContext = self.context
         let preview = NetChangePreview(changes, settings: settings, context: context)
-        let ready: Bool = store.helperReady && store.status?.pending == nil
+        let ready: Bool = machine.map { store.remote[$0.id]?.pending == nil } ?? (store.helperReady && store.status?.pending == nil)
+        let what: String = service.map { "Change \($0)" } ?? "Change the firewall"
         VStack(alignment: .leading, spacing: 14) {
-            Text(service.map { "Change \($0)" } ?? "Change the firewall").font(rounded(20, .bold))
+            Text(what + (machine.map { " on \($0.name)" } ?? "")).font(rounded(20, .bold))
             if service != nil { serviceForm } else { firewallForm }
             Divider()
             plan(preview)
-            if !store.helperReady { helper }
+            if machine == nil, !store.helperReady { helper }
+            if machine != nil {
+                Text("The change is made on the other Mac. It keeps it only if your \"keep\" reaches it over the network, so a change that cuts it off is undone there.")
+                    .font(rounded(11)).foregroundStyle(Palette.dim).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Spacer()
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
                 Button("Change, then ask me to keep it") {
-                    store.apply(changes, context: context)
+                    if let machine { store.remoteApply(machine, changes: changes) } else { store.apply(changes, context: context) }
                     close()
                 }
                 .buttonStyle(.borderedProminent)

@@ -192,6 +192,24 @@ enum NetChangeCLI {
         return reply.ok
     }
 
+    /// DriveManager --network-allow-paired on|off: whether paired Macs may ask for changes.
+    static func allowPaired() -> Bool {
+        guard let word = value("--network-allow-paired"), word == "on" || word == "off" else { print("Say on or off."); return false }
+        guard client.status != nil else { return missing() }
+        var request = NetHelperRequest(op: "allowRemote", allow: word == "on")
+        var token: NetAuthorization.Token?
+        if rehearsal == nil, geteuid() != 0 {
+            token = NetAuthorization.ask()
+            guard token != nil else { print("An administrator did not approve. Nothing was changed."); return false }
+            request.auth = token?.form
+        }
+        guard let reply = client.send(request) else { return missing() }
+        token = nil
+        reply.problems.forEach { print($0) }
+        if reply.ok { print("Paired Macs may ask for changes: \(reply.status.remoteAllowed ? "yes" : "no")") }
+        return reply.ok
+    }
+
     /// DriveManager --network-keep: keeps the waiting change.
     static func keep() -> Bool {
         guard let status = client.status else { return missing() }

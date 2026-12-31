@@ -127,6 +127,24 @@ DriveManager --network-revert
 `--network-apply` waits for you to type `keep`. If the change broke your SSH session you cannot,
 and it is undone. Run `--network-plan` with no words for the list of changes.
 
+#### On a paired Mac
+
+On the **LAN** map, a paired Mac that allows it has a **Change settings…** button. The sheet is
+the same, filled in with that Mac's settings. You confirm with Touch ID or your password on your
+own Mac, the other Mac makes the change, and the countdown bar appears here.
+
+The other Mac keeps the change only if your "keep" reaches it over the network. If the change
+cut it off, nothing arrives, and its helper puts the old settings back on its own. Turning off
+its only connected interface is refused outright.
+
+This is off on every Mac until you switch it on at that Mac: Network, Map, click the Mac, **Paired
+Macs may change this Mac's network settings** (or `--network-allow-paired on`). Switching it on
+needs an administrator. While it is on, a paired Mac's changes need no approval at that Mac,
+which is the point for a Mac with no screen, and also the thing to weigh before switching it on.
+That Mac checks every change against its own reading of its network, and only the paired Mac
+that asked can keep or undo it. Each request is in DriveLink's audit log and the helper's
+own log, with the asking Mac's name.
+
 ## Closing windows and menu-bar mode
 
 With **Settings → General → Keep Drive Manager in the menu bar** enabled, the first time

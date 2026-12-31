@@ -229,6 +229,40 @@ final class NetworkChangeTests: XCTestCase {
         XCTAssertTrue(core.handle(NetHelperRequest(op: "revert"), peer: 501).ok, "undoing needs no approval")
     }
 
+    /// The whole answer to a paired Mac, through a real socket to a helper that serves a pretend Mac.
+    func testAPairedMacCanOnlySettleItsOwnChange() throws {
+        // A short path: a socket's path has a small limit.
+        let place = "/tmp/dmnet-test-\(getpid())"
+        try? FileManager.default.removeItem(atPath: place)
+        try FileManager.default.createDirectory(atPath: place, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: place) }
+        XCTAssertTrue(NetHelper.start(rehearsal: place))
+        let client = NetHelperClient(socket: place + "/helper.sock")
+        let picture = { (settings: NetSettings.sample, snapshot: NetworkSnapshot.sample) }
+        let ask = RemoteNetChange(changes: [dns])
+        XCTAssertFalse(RemoteNetServing.apply(ask, from: "laptop", taken: [:], client: client, picture: picture).ok, "switched off")
+        XCTAssertEqual(client.send(NetHelperRequest(op: "allowRemote", allow: true))?.status.remoteAllowed, true)
+
+        // A change made at the Mac itself is not a paired Mac's to keep or undo.
+        XCTAssertEqual(client.send(NetHelperRequest(op: "apply", changes: [dns]))?.ok, true)
+        XCTAssertFalse(RemoteNetServing.settle("confirm", id: nil, from: "laptop", client: client).ok)
+        XCTAssertFalse(RemoteNetServing.settle("revert", id: nil, from: "laptop", client: client).ok)
+        XCTAssertFalse(RemoteNetServing.apply(ask, from: "laptop", taken: [:], client: client, picture: picture).ok, "one change at a time")
+        XCTAssertEqual(client.send(NetHelperRequest(op: "revert"))?.ok, true)
+
+        // Its own change it may keep, and another paired Mac may not.
+        let applied = RemoteNetServing.apply(ask, from: "laptop", taken: [:], client: client, picture: picture)
+        XCTAssertTrue(applied.ok)
+        XCTAssertEqual(applied.status?.pending?.from, "laptop")
+        XCTAssertFalse(RemoteNetServing.settle("confirm", id: nil, from: "old-mini", client: client).ok)
+        XCTAssertFalse(RemoteNetServing.settle("confirm", id: "not-this-one", from: "laptop", client: client).ok)
+        XCTAssertTrue(RemoteNetServing.settle("confirm", id: applied.status?.pending?.id, from: "laptop", client: client).ok)
+
+        // An address another paired Mac holds is refused by this Mac's own check.
+        let clash = RemoteNetChange(changes: [.manual(service: "Ethernet", ip: "192.0.2.44", mask: "255.255.255.0", router: "192.0.2.1")])
+        XCTAssertFalse(RemoteNetServing.apply(clash, from: "laptop", taken: ["192.0.2.44": "old-mini"], client: client, picture: picture).ok)
+    }
+
     func testPairedMacsAreRefusedUntilSwitchedOn() {
         let core = NetHelperCore(engine: engine(backend()), dryRun: false, authorize: { $0 == Data([1]) })
         core.config.owner = 501

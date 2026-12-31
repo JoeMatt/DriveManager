@@ -60,6 +60,8 @@ enum Main {
         if CommandLine.arguments.contains("--network-keep") { exit(NetChangeCLI.keep() ? 0 : 1) }
         if CommandLine.arguments.contains("--network-revert") { exit(NetChangeCLI.revert() ? 0 : 1) }
         if CommandLine.arguments.contains("--network-status") { exit(NetChangeCLI.status() ? 0 : 1) }
+        // DriveManager --network-allow-paired on|off: whether paired Macs may ask this Mac for changes
+        if CommandLine.arguments.contains("--network-allow-paired") { exit(NetChangeCLI.allowPaired() ? 0 : 1) }
         // DriveManager --network-change-selftest: rehearses apply, keep and undo on a pretend Mac
         if CommandLine.arguments.contains("--network-change-selftest") { exit(NetChangeCLI.selfTest() ? 0 : 1) }
         if let i = CommandLine.arguments.firstIndex(of: "--network-log") {

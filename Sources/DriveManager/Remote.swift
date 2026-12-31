@@ -289,6 +289,20 @@ extension Store {
         case "network":
             // The Network tab's LAN map (NetworkLan.swift). Read-only, and only a paired Mac gets here.
             return try LinkBody.encode(await remoteNetwork())
+        // Changing this Mac's network settings from a paired Mac (NetworkRemoteChange.swift). This
+        // Mac's helper refuses unless "paired Macs may ask" was switched on here, and undoes the
+        // change unless the same paired Mac's "keep" arrives in time.
+        case "networkSettings":
+            return try LinkBody.encode(await remoteNetSettings())
+        case "networkStatus":
+            return try LinkBody.encode(await remoteNetStatus())
+        case "networkChange":
+            return try LinkBody.encode(await remoteNetApply(try LinkBody.decode(RemoteNetChange.self, from: body), from: connection.peer.name))
+        case "networkKeep":
+            let id = try LinkBody.decode(RemoteNetID.self, from: body).id
+            return try LinkBody.encode(await remoteNetSettle("confirm", id: id.isEmpty ? nil : id, from: connection.peer.name))
+        case "networkUndo":
+            return try LinkBody.encode(await remoteNetSettle("revert", id: nil, from: connection.peer.name))
         case "refresh":
             refresh(forceSmart: true)
         case "setNote":
@@ -389,7 +403,7 @@ final class RemoteCoordinator: ObservableObject {
             return try await store.serve(method, body, connection)
         }
         // Reading the inventory is frequent and changes nothing; everything else is logged.
-        hosting.server.audited = { $0 != "inventory" && $0 != "network" }
+        hosting.server.audited = { !["inventory", "network", "networkStatus"].contains($0) }
         store.remoteClients = { [weak self] in self?.hosting.server.connections.map { ($0.peer.id, $0.peer.name) } ?? [] }
         store.remoteBroadcast = { [weak self] event, body in self?.hosting.server.broadcast(event, body: body) }
         store.remoteRequest = { [weak self] machine, method, body in

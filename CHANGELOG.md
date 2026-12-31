@@ -35,6 +35,10 @@
   one-time setup that installs a small root helper: `sudo DriveManager --network-helper-setup`.
   `--network-plan`, `--network-apply`, `--network-keep` and `--network-revert` do the same from
   Terminal.
+- Network tab, LAN: change a paired Mac's network settings, with the same sheet and countdown.
+  That Mac keeps the change only if "keep" reaches it over the network, so a change that cuts it
+  off is undone there. Off on every Mac until switched on at that Mac (Network, Map, click the
+  Mac), which needs an administrator.
 - Network tab, Apps: every program with a socket open, system services included. For each one the
   ports it listens on and who can reach them (any network, one address, this Mac only), its
   connections and socket count, and bytes in and out, with the current rate. Click a program for

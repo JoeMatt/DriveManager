@@ -49,6 +49,7 @@ private extension NetInterface {
 enum NetworkPart: String, CaseIterable, Identifiable { case map = "Map", apps = "Apps", log = "Log", lan = "LAN"; var id: String { rawValue } }
 
 struct NetworkView: View {
+    @EnvironmentObject private var store: Store
     @ObservedObject private var net = NetworkStore.shared
     @AppStorage("network.part") private var part = NetworkPart.map
     @ObservedObject private var changes = NetworkChangeStore.shared
@@ -70,6 +71,7 @@ struct NetworkView: View {
         .task {
             // The map changes rarely; sockets change all the time. Both stop when the tab closes.
             var tick = 0
+            changes.drives = store
             changes.loadSettings()
             while !Task.isCancelled {
                 if tick % 3 == 0 { net.refresh(); changes.refresh() }
@@ -361,6 +363,14 @@ struct NetworkDetail: View {
     }
 
     @ViewBuilder private var mac: some View {
+        if change != nil, changes.helperReady {
+            section("PAIRED MACS") {
+                Toggle("May change this Mac's network settings", isOn: Binding(get: { changes.status?.remoteAllowed ?? false }, set: { changes.allowRemote($0) }))
+                    .font(rounded(12)).disabled(changes.busy)
+                Text("Off unless you switch it on here, with an administrator's approval. While it is on, a paired Mac's changes need no approval at this Mac. They are still undone unless that Mac keeps them.")
+                    .font(rounded(11)).foregroundStyle(Palette.dim).fixedSize(horizontal: false, vertical: true)
+            }
+        }
         if change != nil, let last = changes.status?.last, changes.status?.pending == nil {
             section("LAST KEPT CHANGE") {
                 Text(last.title).font(rounded(12)).fixedSize(horizontal: false, vertical: true)
