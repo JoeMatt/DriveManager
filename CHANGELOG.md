@@ -28,6 +28,17 @@
   and the program holding each, configured VPNs, and what is not connected. Click a card for its
   addresses, DNS, routes and traffic counts. Two links on the same network are called out, which
   is what makes a Mac's name flip to "name-2". `DriveManager --network` prints the same reading.
+- Network tab: settings can now be changed. Turn a service on or off, reorder it, switch between
+  DHCP and a manual address, set DNS and search domains, and switch the firewall. Each change
+  shows the exact commands first, needs an administrator's approval, and is undone after 60
+  seconds unless you keep it, so a change that cuts you off puts itself back. This needs a
+  one-time setup that installs a small root helper: `sudo DriveManager --network-helper-setup`.
+  `--network-plan`, `--network-apply`, `--network-keep` and `--network-revert` do the same from
+  Terminal.
+- Network tab, LAN: change a paired Mac's network settings, with the same sheet and countdown.
+  That Mac keeps the change only if "keep" reaches it over the network, so a change that cuts it
+  off is undone there. Off on every Mac until switched on at that Mac (Network, Map, click the
+  Mac), which needs an administrator.
 - Network tab, Apps: every program with a socket open, system services included. For each one the
   ports it listens on and who can reach them (any network, one address, this Mac only), its
   connections and socket count, and bytes in and out, with the current rate. Click a program for

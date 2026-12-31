@@ -33,6 +33,37 @@ enum Main {
             print(DriveLog.report(log.values.sorted { $0.model < $1.model }))
             return
         }
+        if CommandLine.arguments.contains("--network-helper") {
+            // DriveManager --network-helper: the root helper that carries out network changes.
+            // launchd starts it after `--network-helper-setup`. With --rehearse <folder> it serves a
+            // pretend Mac kept in that folder instead, as any user, and changes nothing real.
+            let rehearsal = CommandLine.arguments.firstIndex(of: "--rehearse").flatMap { CommandLine.arguments.count > $0 + 1 ? CommandLine.arguments[$0 + 1] : nil }
+            guard NetHelper.start(rehearsal: rehearsal) else { exit(1) }
+            dispatchMain()
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--network-helper-setup") {
+            // sudo DriveManager --network-helper-setup [<user id>]: the one-time administrator step
+            // that lets Drive Manager change network settings
+            let owner = (CommandLine.arguments.count > i + 1 ? uid_t(CommandLine.arguments[i + 1]) : nil)
+                ?? ProcessInfo.processInfo.environment["SUDO_UID"].flatMap { uid_t($0) }
+            exit(NetHelper.setUp(owner: owner) ? 0 : 1)
+        }
+        // sudo DriveManager --network-helper-remove: undoes --network-helper-setup
+        if CommandLine.arguments.contains("--network-helper-remove") { exit(NetHelper.removeCompletely() ? 0 : 1) }
+        // DriveManager --network-plan <words>: what a network change would run. Changes nothing.
+        if CommandLine.arguments.contains("--network-plan") { exit(NetChangeCLI.plan() ? 0 : 1) }
+        // DriveManager --network-apply <words> [--seconds n]: makes the change through the helper
+        // and undoes it unless "keep" is typed in time
+        if CommandLine.arguments.contains("--network-apply") { exit(NetChangeCLI.apply() ? 0 : 1) }
+        // DriveManager --network-keep, --network-revert, --network-status: keep or undo the waiting
+        // change (revert with nothing waiting undoes the last kept one), or show where things stand
+        if CommandLine.arguments.contains("--network-keep") { exit(NetChangeCLI.keep() ? 0 : 1) }
+        if CommandLine.arguments.contains("--network-revert") { exit(NetChangeCLI.revert() ? 0 : 1) }
+        if CommandLine.arguments.contains("--network-status") { exit(NetChangeCLI.status() ? 0 : 1) }
+        // DriveManager --network-allow-paired on|off: whether paired Macs may ask this Mac for changes
+        if CommandLine.arguments.contains("--network-allow-paired") { exit(NetChangeCLI.allowPaired() ? 0 : 1) }
+        // DriveManager --network-change-selftest: rehearses apply, keep and undo on a pretend Mac
+        if CommandLine.arguments.contains("--network-change-selftest") { exit(NetChangeCLI.selfTest() ? 0 : 1) }
         if let i = CommandLine.arguments.firstIndex(of: "--network-log") {
             // DriveManager --network-log [seconds]: prints connections and listening ports as they
             // come and go, sampled every 3 seconds, for that long (60 seconds unless given)
@@ -69,11 +100,15 @@ enum Main {
             return
         }
         if let i = CommandLine.arguments.firstIndex(of: "--network-sample"), CommandLine.arguments.count > i + 1 {
-            // DriveManager --network-sample <png> [live] [apps|lan]: draws the Network tab's map, its
+            // DriveManager --network-sample <png> [live] [apps|lan|change|changebar]: draws the Network tab's map, its
             // Apps list when "apps" follows or its LAN map when "lan" does, with a made-up network, or with this Mac's own when
             // "live" follows. For screenshots and CI.
             let extra = CommandLine.arguments[(i + 2)...]
             let live = extra.contains("live")
+            if extra.contains("change") || extra.contains("changebar") {
+                // "change": the sheet that changes a setting; "changebar": the countdown bar
+                exit(MainActor.assumeIsolated { NetworkChangeSamples.write(to: CommandLine.arguments[i + 1], bar: extra.contains("changebar")) } ? 0 : 1)
+            }
             exit(MainActor.assumeIsolated {
                 let content: AnyView = extra.contains("lan")
                     ? AnyView(NetworkLanMap(machines: LanMachine.sample))

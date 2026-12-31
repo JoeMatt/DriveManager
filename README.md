@@ -13,7 +13,7 @@ Drive Manager checks for signed updates automatically. Use **Check for Updates�
 menu to check immediately.
 
 - Three views of the same data: Rack, Wiring, Wall.
-- Network: a read-only map of this Mac's interfaces, firewall, tunnels and the networks behind them (see below).
+- Network: a map of this Mac's interfaces, firewall, tunnels and the networks behind them. Settings can be changed from it, with every change undone unless you keep it (see below).
 - "Colour by" lenses: role, speed, free space, filesystem, connection.
 - Live: updates when a drive is plugged in or unplugged, and names it by nickname.
 - Tags on drives and volumes, a search box, and a "Tag" lens.
@@ -73,6 +73,77 @@ A Mac sends its network reading only to a Mac it is paired with, over the same e
 as its drives, and only when asked. Both Macs need a version of Drive Manager with the Network
 tab; an older one shows as needing an update. Two networks with the same numbers are kept apart
 when their routers differ.
+
+### Changing settings
+
+![The sheet that changes a service, with made-up data](docs/images/network-change.png)
+
+Click an interface or the firewall on the map, then **Change settings…**. You can turn a service
+on or off, put it first in the service order, switch between DHCP and a manual address, set DNS
+servers and search domains, and turn the firewall, stealth mode and "block all incoming" on or
+off. Extra static routes can be set from the command line. The packet filter (pf), VPN
+configurations, Wi-Fi networks and the host name are not changed from here.
+
+Every change works the same way:
+
+1. The sheet shows what will change, the exact commands, and the commands that put it back.
+2. macOS asks for an administrator (Touch ID or password).
+3. The change is made, and a bar counts down from 60 seconds.
+4. **Keep this change** keeps it. Otherwise the old settings come back by themselves.
+
+![The countdown](docs/images/network-change-bar.png)
+
+So a change that cuts you off undoes itself. The countdown runs in a helper, not in the app, and
+the way back is written to disk before the change is made: quitting the app, losing the
+connection or restarting the Mac does not stop it. A change that fails half way is rolled back at
+once. The last kept change can still be undone from the map (click the Mac) or with
+`DriveManager --network-revert`.
+
+Changing settings needs root, so it needs a one-time administrator step, like the startup
+volume's icon. The sheet offers it, or in Terminal:
+
+```
+sudo "/Applications/Drive Manager.app/Contents/MacOS/DriveManager" --network-helper-setup
+```
+
+It copies the app to `/Library/PrivilegedHelperTools`, where only root can change it, and runs
+that copy as a system job. The helper accepts a fixed list of changes with checked values and
+never a command; it answers only the user who installed it, and only with macOS's proof that an
+administrator approved. It keeps a log in `/Library/Application Support/DriveManager/Network`.
+After updating Drive Manager, run the setup again if the sheet says the helper is from another
+version. `--network-helper-remove` undoes all of it. Until the helper is installed the tab only
+reads.
+
+From the command line, which is handy over SSH:
+
+```
+DriveManager --network-plan dns Ethernet 192.0.2.53      # show what would run, change nothing
+DriveManager --network-apply dns Ethernet 192.0.2.53     # change, then type "keep" in time
+DriveManager --network-status
+DriveManager --network-keep
+DriveManager --network-revert
+```
+
+`--network-apply` waits for you to type `keep`. If the change broke your SSH session you cannot,
+and it is undone. Run `--network-plan` with no words for the list of changes.
+
+#### On a paired Mac
+
+On the **LAN** map, a paired Mac that allows it has a **Change settings…** button. The sheet is
+the same, filled in with that Mac's settings. You confirm with Touch ID or your password on your
+own Mac, the other Mac makes the change, and the countdown bar appears here.
+
+The other Mac keeps the change only if your "keep" reaches it over the network. If the change
+cut it off, nothing arrives, and its helper puts the old settings back on its own. Turning off
+its only connected interface is refused outright.
+
+This is off on every Mac until you switch it on at that Mac: Network, Map, click the Mac, **Paired
+Macs may change this Mac's network settings** (or `--network-allow-paired on`). Switching it on
+needs an administrator. While it is on, a paired Mac's changes need no approval at that Mac,
+which is the point for a Mac with no screen, and also the thing to weigh before switching it on.
+That Mac checks every change against its own reading of its network, and only the paired Mac
+that asked can keep or undo it. Each request is in DriveLink's audit log and the helper's
+own log, with the asking Mac's name.
 
 ## Closing windows and menu-bar mode
 
