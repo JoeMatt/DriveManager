@@ -17,6 +17,8 @@ struct NetPending: Codable, Equatable {
     var appliedAt: Date
     var deadline: Date
     var remote = false
+    /// The paired Mac that asked, when one did.
+    var from: String? = nil
     /// How often putting things back has failed so far.
     var failedReverts = 0
 
@@ -114,13 +116,13 @@ final class NetChangeEngine {
         return errors
     }
 
-    func apply(_ changes: [NetChange], context: NetChangeContext, seconds: Int) -> (pending: NetPending?, problems: [String]) {
+    func apply(_ changes: [NetChange], context: NetChangeContext, seconds: Int, from: String? = nil) -> (pending: NetPending?, problems: [String]) {
         if pending != nil { return (nil, ["Another change is still waiting to be kept or undone."]) }
         let checked = Self.check(changes, current: backend.read(), context: context)
         guard checked.problems.isEmpty else { return (nil, checked.problems) }
         let start = now()
         let new = NetPending(id: UUID().uuidString, changes: changes, inverses: checked.inverses, appliedAt: start,
-                             deadline: start.addingTimeInterval(Double(seconds)), remote: context.remote)
+                             deadline: start.addingTimeInterval(Double(seconds)), remote: context.remote, from: context.remote ? from : nil)
         // The way back goes to disk before anything changes, so a crash half way is still undone.
         guard save(new, "pending.json") else { return (nil, ["The helper could not save the way back, so nothing was changed."]) }
         pending = new
@@ -143,7 +145,7 @@ final class NetChangeEngine {
                 return (nil, [error, "Putting the old settings back also failed and is being retried: " + undoErrors.joined(separator: "; ")])
             }
         }
-        log("APPLIED \(new.title)\(context.remote ? " (asked by a paired Mac)" : ""), undone in \(seconds) s unless kept")
+        log("APPLIED \(new.title)\(context.remote ? " (asked by the paired Mac \(from ?? "?"))" : ""), undone in \(seconds) s unless kept")
         return (new, [])
     }
 
@@ -208,6 +210,8 @@ struct NetHelperRequest: Codable {
     var id: String? = nil
     var seconds: Int? = nil
     var allow: Bool? = nil
+    /// The paired Mac that asked, for the log.
+    var from: String? = nil
     /// Proof that an administrator agreed, from macOS (an authorization in external form).
     var auth: Data? = nil
 }
@@ -261,7 +265,7 @@ final class NetHelperCore {
             }
             let result = request.op == "undo"
                 ? engine.undoLast(context: context, seconds: seconds(request.seconds))
-                : engine.apply(request.changes ?? [], context: context, seconds: seconds(request.seconds))
+                : engine.apply(request.changes ?? [], context: context, seconds: seconds(request.seconds), from: request.from.map { String($0.prefix(64)) })
             return reply(result.problems)
         case "confirm":
             return reply(engine.confirm(request.id ?? "") ? [] : ["There is no change with that number waiting to be kept. It may already have been undone."])

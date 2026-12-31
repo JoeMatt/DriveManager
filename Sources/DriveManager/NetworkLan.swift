@@ -10,6 +10,9 @@ struct RemoteNetwork: Codable {
     var snapshot: NetworkSnapshot
     /// Optional so that a later version can leave it out.
     var activity: NetActivity?
+    /// True when this Mac has the helper and lets paired Macs ask for changes. Nil from a
+    /// version that cannot change settings.
+    var changes: Bool? = nil
 }
 
 struct LanMachine: Identifiable {
@@ -19,6 +22,8 @@ struct LanMachine: Identifiable {
     var activity: NetActivity?
     /// Why there is no reading, when there is none.
     var status: String?
+    /// Whether this Mac lets paired Macs change its network settings. Nil when it cannot say.
+    var changes: Bool? = nil
 }
 
 struct LanMember: Identifiable {
@@ -82,7 +87,9 @@ extension Store {
     /// Answers a paired Mac that asks for this Mac's network. Reads it fresh, off the main thread.
     func remoteNetwork() async -> RemoteNetwork {
         await Task.detached(priority: .utility) {
-            RemoteNetwork(snapshot: NetworkScanner.scan(), activity: NetworkActivityScanner.sample())
+            let helper = NetHelperClient().status
+            return RemoteNetwork(snapshot: NetworkScanner.scan(), activity: NetworkActivityScanner.sample(),
+                                 changes: helper.map { $0.version == NetHelper.version && $0.remoteAllowed } ?? false)
         }.value
     }
 }
@@ -118,7 +125,7 @@ final class NetworkLanStore: ObservableObject {
 
     func machines(_ store: Store, local: NetworkSnapshot?, activity: NetActivity?) -> [LanMachine] {
         [LanMachine(id: "local", name: local?.hostName ?? "This Mac", snapshot: local, activity: activity)]
-            + store.remote.map { LanMachine(id: $0.id, name: $0.name, snapshot: readings[$0.id]?.snapshot, activity: readings[$0.id]?.activity, status: problems[$0.id]) }
+            + store.remote.map { LanMachine(id: $0.id, name: $0.name, snapshot: readings[$0.id]?.snapshot, activity: readings[$0.id]?.activity, status: problems[$0.id], changes: readings[$0.id]?.changes) }
     }
 }
 
@@ -129,11 +136,15 @@ struct NetworkLanView: View {
     @ObservedObject private var net = NetworkStore.shared
     @ObservedObject private var activity = NetworkActivityStore.shared
     @ObservedObject private var lan = NetworkLanStore.shared
+    @State private var changing: RemoteGroup?
 
     var body: some View {
         ZoomScroll("network.lan", [.horizontal, .vertical]) {
-            NetworkLanMap(machines: lan.machines(store, local: net.snapshot, activity: activity.activity))
+            NetworkLanMap(machines: lan.machines(store, local: net.snapshot, activity: activity.activity)) { machine in
+                changing = store.remote.first { $0.id == machine.id }
+            }
         }
+        .sheet(item: $changing) { machine in RemoteNetworkChangeSheet(machine: machine) { changing = nil } }
         .task {
             while !Task.isCancelled {
                 lan.refresh(store)
@@ -146,6 +157,8 @@ struct NetworkLanView: View {
 /// The picture itself, with no scrolling, so it can also be drawn to an image.
 struct NetworkLanMap: View {
     var machines: [LanMachine]
+    /// Opens the sheet that changes a paired Mac's settings. Nil in a picture.
+    var change: ((LanMachine) -> Void)? = nil
 
     var body: some View {
         let networks = LanMap.networks(machines)
@@ -214,6 +227,15 @@ struct NetworkLanMap: View {
                 }
             } else {
                 Text(m.status ?? "Reading…").font(rounded(12)).foregroundStyle(Palette.warn)
+            }
+            if let change, m.id != "local", m.snapshot != nil {
+                if m.changes == true {
+                    Button("Change settings…") { change(m) }
+                } else {
+                    Text(m.changes == nil ? "Its version of Drive Manager cannot change network settings."
+                         : "It does not let paired Macs change its network settings. That is switched on at that Mac: Network, Map, click the Mac.")
+                        .font(rounded(11)).foregroundStyle(Palette.off).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(14).frame(maxWidth: 760, alignment: .leading)
